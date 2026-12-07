@@ -36,6 +36,13 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
       `doctor`/`call` (decisión del usuario; `allow_mutations` siempre con confirmación)
 - [ ] **Primera web real de extremo a extremo** en el PC del usuario con `/new-site`
       (← siguiente paso) y ajustar el explorador y el procedimiento con lo aprendido
+  - 2026-12-08, Letterboxd: catálogo aprobado (8 lecturas + 3 escrituras), pero Cloudflare
+    muestra su verificación anti-bot al Chromium del proyecto en búsqueda, reseñas, `/films/`
+    filtrado y `/s/*` (escrituras). Sin módulo: pendiente decidir entre módulo parcial de solo
+    lectura (fichas y perfiles públicos, `HEADLESS = False`), no compatible o reintentar más tarde
+  - [x] Lo aprendido: el explorador detecta el reto de Cloudflare por la marca del HTML
+        (`_cf_chl_opt`, independiente del idioma) y `launch_context` distingue "falta
+        Chromium" de "perfil en uso"
 
 ## Fase 4: Exportar servidores independientes
 Objetivo: convertir `sites/<site>.py` en un servidor MCP propio que funcione fuera del repo

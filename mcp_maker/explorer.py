@@ -53,8 +53,13 @@ CAPTCHA_URL_HINTS = (
 )
 CAPTCHA_TEXT_HINTS = (
     "verify you are human", "are you a robot", "unusual traffic", "just a moment...",
+    "just a moment…", "performing security verification", "checking your browser",
     "verifica que eres humano", "no soy un robot", "comprobando tu navegador", "captcha",
+    "un momento…", "verificación de seguridad en curso",
 )
+# Marcas en el HTML de las páginas de reto, independientes del idioma. `_cf_chl_opt` solo
+# aparece en el reto de Cloudflare, no en el script pasivo (`jsd/oneshot`) de las páginas normales.
+CAPTCHA_HTML_HINTS = ("window._cf_chl_opt", "/orchestrate/chl_page/")
 CAPTCHA_WARNING = (
     "posible captcha o control antibot. NO intentes resolverlo ni eludirlo: para, avisa al "
     "usuario y documenta la web como no compatible (regla 7 de CLAUDE.md)."
@@ -256,8 +261,13 @@ class Explorer:
         try:
             if any(h in f.url.lower() for f in page.frames for h in CAPTCHA_URL_HINTS):
                 return CAPTCHA_WARNING
-            text = ((await page.title()) + " " + (await page.locator("body").inner_text(timeout=2_000))[:5_000]).lower()
-        except Exception:
+            html = await page.content()
+            if any(h in html for h in CAPTCHA_HTML_HINTS):
+                return CAPTCHA_WARNING
+            body = await page.locator("body").inner_text(timeout=2_000)
+            text = ((await page.title()) + " " + body[:5_000]).lower()
+        except Exception as e:
+            log.debug("no se pudo comprobar si hay captcha: %s", error_message(e))
             return None
         return CAPTCHA_WARNING if any(h in text for h in CAPTCHA_TEXT_HINTS) else None
 

@@ -226,13 +226,25 @@ async def launch_context(
         )
     except Exception as e:
         lock.release()
-        raise RuntimeError(
-            f"no se pudo abrir el perfil {user_data_dir}. Un perfil solo puede usarlo un proceso "
-            f"a la vez: cierra el grabador, el login u otro servidor que lo esté usando. "
-            f"Detalle: {error_message(e).splitlines()[0]}"
-        ) from e
+        raise RuntimeError(launch_error_message(user_data_dir, e)) from e
     context.on("close", lambda *_: lock.release())
     return context
+
+
+def launch_error_message(user_data_dir: Path, exc: BaseException) -> str:
+    """Explica por qué no arrancó Chromium. El perfil en uso ya lo detecta `ProfileLock`
+    antes de llegar aquí, así que no se da por hecho que sea esa la causa."""
+    detail = error_message(exc).splitlines()[0]
+    if "executable doesn't exist" in detail.lower():
+        return (
+            "Chromium no está instalado para Playwright: ejecuta `python -m playwright install "
+            "chromium` con el entorno virtual del proyecto activado (o define MCP_CHROMIUM_PATH "
+            f"con un ejecutable de Chromium). Detalle: {detail}"
+        )
+    return (
+        f"no se pudo abrir Chromium con el perfil {user_data_dir}. Si otro proceso (explorador, "
+        f"login, grabador, servidor) lo está usando, ciérralo. Detalle: {detail}"
+    )
 
 
 class BrowserPool:

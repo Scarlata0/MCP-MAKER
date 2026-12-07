@@ -145,6 +145,9 @@ para `profiles/` y `captures/`).
 - Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
   cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
+- **Cloudflare:** `ctx.request` (y `fetch_get`) suele recibir 403 "Just a moment..." aunque el
+  navegador cargue la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse
+  tras muchas pruebas. Es un control antibot (regla 7): el explorador lo marca con `warning`.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
   esquema de la tool.
 - Explorador: las referencias `eN` salen de `locator.aria_snapshot(mode="ai")` y se usan con el
