@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./profiles/**)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}

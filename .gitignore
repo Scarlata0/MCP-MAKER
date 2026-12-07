@@ -1,0 +1,30 @@
+# --- Datos sensibles (repositorio público: NUNCA subir) ---
+profiles/
+captures/
+*.har
+.env
+.env.*
+!.env.example
+cookies*.json
+storage_state*.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Editores / SO ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Claude Code (ajustes locales) ---
+.claude/settings.local.json

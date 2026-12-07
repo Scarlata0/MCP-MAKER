@@ -1,0 +1,107 @@
+# MCP-MAKER
+
+Herramienta **local** que convierte webs en APIs para agentes vía MCP, sin servicios de terceros.
+Es una alternativa casera a Bowmark AI: el usuario graba tareas en un navegador, Claude Code genera
+un módulo Python por web y un único servidor MCP local expone esas funciones como tools.
+Las sesiones (cookies) viven solo en el PC del usuario.
+
+## Estado actual
+
+Proyecto recién creado: **solo hay documentación, plantilla y estructura; no hay nada implementado.**
+Siguiente paso: Fase 1 de [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Cómo funciona (resumen)
+
+1. **Grabador** (`mcp_maker/recorder.py`): abre Chromium con un perfil persistente
+   (`profiles/<site>/`), el usuario etiqueta cada tarea y la realiza. Se guarda el tráfico
+   relevante en `captures/<site>/*.jsonl`.
+2. **Generador** (Claude Code, siguiendo [docs/GENERADOR.md](docs/GENERADOR.md)): lee las
+   capturas y escribe `sites/<site>.py` según [docs/CONTRATO_SITES.md](docs/CONTRATO_SITES.md).
+3. **Runtime** (`mcp_maker/server.py`): un solo servidor MCP (stdio) que carga todos los
+   `sites/*.py` y expone cada función pública como tool `<site>__<function>`, ejecutándola con
+   el perfil local de esa web.
+4. **Doctor** (`mcp_maker/doctor.py`): ejecuta los `SMOKE_TESTS` de cada web para detectar
+   funciones rotas por cambios en la web.
+
+Detalle y decisiones de diseño: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+
+## Estructura
+
+```
+mcp-maker/
+├── CLAUDE.md               ← este archivo
+├── README.md
+├── pyproject.toml
+├── .claude/settings.json   ← bloquea la lectura de profiles/ y .env
+├── docs/
+│   ├── ARQUITECTURA.md
+│   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
+│   ├── GENERADOR.md        ← procedimiento para crear un módulo desde capturas
+│   └── ROADMAP.md
+├── mcp_maker/              ← grabador, login, servidor MCP, doctor (por implementar)
+├── sites/                  ← un módulo por web; _template.py es la referencia
+├── tests/
+├── captures/               ← (ignorado por git) tráfico grabado
+└── profiles/               ← (ignorado por git) perfiles de Chromium con las sesiones
+```
+
+## Stack
+
+- Python ≥ 3.11, Playwright (Chromium, API async), SDK oficial de MCP (`FastMCP`), pytest.
+- El usuario trabaja principalmente en **Windows**: las rutas y comandos de la documentación
+  de usuario deben funcionar allí.
+
+## Comandos
+
+Previstos (actualizar esta sección cuando existan):
+
+```bash
+pip install -e ".[dev]" && playwright install chromium
+python -m mcp_maker.recorder <site> <url>   # grabar tareas
+python -m mcp_maker.login <site>            # iniciar sesión a mano en el perfil de la web
+python -m mcp_maker.server                  # servidor MCP (stdio)
+python -m mcp_maker.doctor [site]           # smoke tests
+pytest
+```
+
+## Reglas (no negociables)
+
+1. **El repositorio es público.** Nunca commitear `profiles/`, `captures/`, `.env`, archivos
+   `.har`, cookies, tokens ni datos personales. Revisa `git status` antes de cada commit.
+2. Los módulos de `sites/` **no contienen secretos**: ni tokens, ni cookies, ni IDs de sesión
+   copiados de las capturas. La autenticación sale siempre del perfil del navegador en ejecución.
+3. **No leer `profiles/`** (contiene la base de cookies del navegador). Está bloqueado en
+   `.claude/settings.json`; tampoco sortearlo con Bash.
+4. **Solo funciones fijas y revisadas.** El runtime nunca ejecuta código que el agente escriba
+   en tiempo de ejecución (nada de `eval`/`exec` ni de "scripts" enviados por el agente).
+5. Toda función que modifica datos en la web va en `WRITE_TOOLS` y se expone con
+   `destructiveHint=True`; las de lectura, con `readOnlyHint=True`.
+6. Rate limiting por web obligatorio (`MIN_INTERVAL_S`).
+7. **No eludir captchas, antibot ni controles de acceso.** Si una web los muestra, se documenta
+   como no compatible.
+8. Fuera de alcance: banca, pagos y webs que manejen dinero.
+9. Las capturas nunca guardan las cabeceras `Cookie`, `Set-Cookie` ni `Authorization`.
+
+## Convenciones
+
+- Nombres de funciones y tools: `snake_case` ASCII en inglés. Los nombres de tool MCP deben
+  cumplir `^[a-zA-Z0-9_-]{1,64}$` (sin ñ ni tildes). Nombre expuesto: `<site>__<function>`.
+- Docstrings, comentarios y documentación: en español. El docstring es lo que lee el agente
+  para decidir cuándo usar la tool: di qué hace y qué devuelve.
+- Devolver respuestas **filtradas** (solo los campos útiles), nunca el JSON o HTML en bruto.
+- Type hints en todos los parámetros: FastMCP genera el esquema de la tool a partir de ellos.
+
+## Trampas técnicas conocidas
+
+- **stdio:** el servidor MCP nunca escribe en stdout (rompe JSON-RPC). Todo log va a stderr.
+- Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: grabador,
+  login y servidor no pueden usar el mismo `profiles/<site>` simultáneamente.
+- Usar `context.request` (comparte cookies con el contexto del navegador) en lugar de `httpx`.
+- Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
+- Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
+  esquema de la tool.
+
+## Mantenimiento de este contexto
+
+Cuando algo cambie (comandos, estructura, decisiones), actualiza este archivo y
+`docs/ROADMAP.md` en el mismo commit.
