@@ -1,7 +1,7 @@
 """Núcleo del runtime de MCP-MAKER: convierte módulos de web en un servidor MCP (FastMCP).
 
 IMPORTANTE: este archivo debe ser AUTOCONTENIDO. Solo puede importar la biblioteca estándar,
-`mcp` y `playwright`, nunca otros módulos de `mcp_maker`, porque el exportador (Fase 4) lo copia
+`mcp` y `playwright`, nunca otros módulos de `mcp_maker`, porque el exportador (Fase 5) lo copia
 tal cual dentro de cada servidor independiente.
 
 Qué hace:

@@ -11,7 +11,8 @@ solo en el PC del usuario.
 
 Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-site`, `/add-tool`,
 `/fix-site`) implementados y con tests. Siguiente paso: generar la primera web real de extremo
-a extremo en el PC del usuario con `/new-site` y ajustar el procedimiento con lo aprendido.
+a extremo en el PC del usuario con `/new-site` y ajustar el procedimiento con lo aprendido;
+con eso se cierra la 1.0. Después, la Fase 4: servidor en una máquina virtual.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -31,7 +32,7 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
    los `SMOKE_TESTS` de cada web para detectar funciones rotas por cambios en la web.
 5. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
    nunca maneja credenciales. **Grabador** (`mcp_maker/recorder.py`): grabación manual, plan B.
-6. **Exportador** (`mcp_maker/export.py`, Fase 4): convierte `sites/<site>.py` en un servidor MCP
+6. **Exportador** (`mcp_maker/export.py`, Fase 5): convierte `sites/<site>.py` en un servidor MCP
    independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
    `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
 
@@ -62,7 +63,7 @@ mcp-maker/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
 │   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
-│   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 4, por implementar)
+│   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
 ├── sites/                  ← un módulo por web; _template.py es la referencia
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
@@ -91,7 +92,8 @@ python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo s
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
-Previsto: `python -m mcp_maker.export <site>` (Fase 4).
+Previstos: `python -m mcp_maker.server --http` con token (Fase 4, servidor en una VM, tras la
+1.0) y `python -m mcp_maker.export <site>` (Fase 5).
 
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
