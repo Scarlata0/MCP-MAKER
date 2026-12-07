@@ -173,3 +173,17 @@ def test_error_message_strips_playwright_call_log():
     e = RuntimeError("APIRequestContext.get: HTTP fail\nCall log:\n  - cookie: session=SECRET")
     assert error_message(e) == "APIRequestContext.get: HTTP fail"
     assert error_message(KeyError()) == "KeyError"
+
+
+def test_profile_lock_is_exclusive(tmp_path):
+    from mcp_maker.runtime import ProfileLock
+
+    first, second = ProfileLock(tmp_path / "web"), ProfileLock(tmp_path / "web")
+    first.acquire()
+    assert first.path == tmp_path / "web.lock"
+    with pytest.raises(RuntimeError, match="solo puede usarlo un proceso"):
+        second.acquire()
+    first.release()
+    second.acquire()  # libre de nuevo
+    second.release()
+    ProfileLock(tmp_path / "otra").acquire()  # otro perfil no se bloquea

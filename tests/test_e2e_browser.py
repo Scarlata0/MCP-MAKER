@@ -120,6 +120,13 @@ async def test_end_to_end(base_url, tmp_path):
         await pool.close()
     assert (tmp_path / "local").is_dir()
 
+    # Al cerrar el contexto se libera el bloqueo del perfil.
+    from mcp_maker.runtime import ProfileLock
+
+    lock = ProfileLock(tmp_path / "local")
+    lock.acquire()
+    lock.release()
+
 
 async def test_recorder_captures_labeled_traffic(base_url, tmp_path):
     if not await _chromium_available():
