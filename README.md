@@ -3,20 +3,27 @@
 Convierte las webs que uses en **herramientas MCP locales** para tus agentes (Claude Code,
 Claude Desktop…), sin pasar por servicios de terceros.
 
-1. Grabas en el navegador las tareas que quieres automatizar (buscar, añadir a una lista…).
-2. Claude Code genera un módulo Python con una función por tarea.
-3. Un servidor MCP local expone esas funciones como tools, usando tu propia sesión del navegador,
+1. Le dices a Claude Code qué web quieres (`/new-site https://letterboxd.com`).
+2. Claude Code **investiga la web él solo** con un navegador y te **propone** qué herramientas
+   crear (buscar películas, ver una ficha, tu watchlist…).
+3. Tú revisas la propuesta y pides cambios. Claude Code escribe el módulo y lo verifica.
+4. Un servidor MCP local expone esas funciones como tools, usando tu propia sesión del navegador,
    que nunca sale de tu PC.
 
-> **Estado:** Fase 1 casi terminada: grabador, login y servidor MCP funcionan; falta el primer
-> módulo de una web real. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
+Tu trabajo es revisar y pedir. Lo único que haces con tus manos es iniciar sesión en la web
+(el modelo nunca ve tus contraseñas) y aprobar cuando quiera probar algo que modifica datos.
+
+> **Estado:** el núcleo y la generación autónoma funcionan y tienen tests; falta estrenarlo con
+> una web real. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Instalación (Windows)
+
+Necesitas Git, Python 3.11 o superior y [Claude Code](https://code.claude.com/docs/en/setup).
 
 ```powershell
 git clone https://github.com/Scarlata0/MCP-MAKER.git
 cd MCP-MAKER
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
 playwright install chromium
@@ -24,54 +31,68 @@ playwright install chromium
 
 ## Uso
 
-1. **Graba las tareas** que quieres automatizar. Se abre Chromium con un perfil propio para esa
-   web (`profiles/<web>/`). En la consola escribes el nombre de la tarea (`search_film`) y luego
-   la haces en el navegador; `fin` termina.
+Abre siempre Claude Code desde la carpeta del proyecto **con el entorno virtual activado**:
 
-   ```powershell
-   python -m mcp_maker.recorder letterboxd https://letterboxd.com
-   ```
+```powershell
+cd C:\ruta\MCP-MAKER
+.venv\Scripts\activate
+claude
+```
 
-   Si la web necesita cuenta, inicia sesión **antes** de grabar (y cada vez que caduque). Las
-   capturas ocultan contraseñas y tokens, pero así ni siquiera pasan por ellas:
+La primera vez, Claude Code te preguntará si confías en los servidores MCP del proyecto
+(`.mcp.json`): el explorador y el servidor de tools. Acepta.
 
-   ```powershell
-   python -m mcp_maker.login letterboxd https://letterboxd.com/sign-in/
-   ```
+| Quieres… | Escribe en Claude Code |
+|---|---|
+| Crear las tools de una web nueva | `/new-site https://letterboxd.com` (puedes añadir notas: "me interesa mi watchlist") |
+| Añadir algo a una web que ya tienes | `/add-tool letterboxd puntuar películas` |
+| Arreglar una web que ha dejado de ir | `/fix-site letterboxd` |
 
-2. **Genera el módulo:** pide a Claude Code *"genera el módulo de letterboxd"*. Seguirá
-   [docs/GENERADOR.md](docs/GENERADOR.md) y escribirá `sites/letterboxd.py`.
+Si la web necesita cuenta, Claude Code te pedirá que inicies sesión con:
 
-3. **Registra el servidor** en Claude Code (una sola vez; sirve para todas las webs):
+```powershell
+python -m mcp_maker.login letterboxd https://letterboxd.com/sign-in/
+```
 
-   ```powershell
-   claude mcp add mcp-maker -- C:\ruta\MCP-MAKER\.venv\Scripts\python.exe -m mcp_maker.server
-   ```
+Se abre el navegador: inicia sesión normalmente y pulsa Enter en la consola.
 
-   O en Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
+Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_films`). Tras crear o
+cambiar tools, reinicia Claude Code para que las cargue.
 
-   ```json
-   {
-     "mcpServers": {
-       "mcp-maker": {
-         "command": "C:\\ruta\\MCP-MAKER\\.venv\\Scripts\\python.exe",
-         "args": ["-m", "mcp_maker.server"]
-       }
-     }
-   }
-   ```
+### Usar las tools fuera de esta carpeta
 
-Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_film`). Un perfil solo
-lo puede usar un proceso a la vez: cierra el grabador o el login antes de usar el servidor.
+En Claude Code (en cualquier carpeta):
 
-Para comprobar que las funciones siguen funcionando (las webs cambian):
+```powershell
+claude mcp add --scope user mcp-maker -- C:\ruta\MCP-MAKER\.venv\Scripts\python.exe -m mcp_maker.server
+```
+
+En Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "mcp-maker": {
+      "command": "C:\\ruta\\MCP-MAKER\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "mcp_maker.server"]
+    }
+  }
+}
+```
+
+### Comprobar que todo sigue funcionando
 
 ```powershell
 python -m mcp_maker.doctor letterboxd
 ```
 
-Marca cada función como `OK`, `SESION` (inicia sesión otra vez), `VACIO` o `ROTA` (regraba esa
-tarea y pide a Claude Code que actualice el módulo). Nunca ejecuta funciones que modifican datos.
+Marca cada función como `OK`, `SESION` (inicia sesión otra vez), `VACIO` o `ROTA` (usa
+`/fix-site`). Nunca ejecuta funciones que modifican datos.
+
+### Plan B: grabar a mano
+
+Si el explorador no consigue reproducir una tarea, puedes grabarla tú y Claude Code usará esa
+grabación: `python -m mcp_maker.recorder letterboxd https://letterboxd.com`.
 
 ## Seguridad
 
@@ -79,6 +100,8 @@ tarea y pide a Claude Code que actualice el módulo). Nunca ejecuta funciones qu
   contienen tu sesión y tus datos. No los subas nunca.
 - El servidor solo ejecuta funciones escritas y revisadas; las que modifican datos se marcan
   como destructivas.
+- Mientras explora, el explorador bloquea cualquier petición que pueda modificar datos hasta
+  que tú lo apruebes, y se detiene si aparece un captcha.
 - No está pensado para banca ni pagos, ni para saltarse captchas o protecciones antibot.
 - Automatizar una web puede ir contra sus términos de uso: úsalo a escala personal y con
   moderación.

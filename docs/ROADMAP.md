@@ -1,35 +1,41 @@
 # Roadmap
 
+**Enfoque:** el usuario no programa ni graba. Claude Code investiga cada web con el explorador,
+propone las tools, las genera y las verifica; el usuario solo revisa, pide cambios o tools
+nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como plan B.
+
 ## Fase 0: Contexto ✅
 - [x] CLAUDE.md, documentación de arquitectura, contrato y generador
 - [x] Estructura, `pyproject.toml`, `.gitignore`, `.claude/settings.json`
 - [x] Plantilla `sites/_template.py`
 
-## Fase 1: MVP (una web, 2-3 tareas de lectura)
-- [x] `mcp_maker/recorder.py` según el formato de captura del contrato (oculta además valores con
-      pinta de contraseña/token en cabeceras, query y cuerpo)
-- [x] `mcp_maker/login.py`
-- [x] `mcp_maker/runtime.py`: núcleo reutilizable `create_server(modules, prefix_tools=True) -> FastMCP`
-      (registro de tools sin `ctx`, contexto persistente perezoso). Debe ser autocontenido
-      (sin importar nada más de `mcp_maker`), porque el exportador de la Fase 4 lo copia tal cual
-- [x] `mcp_maker/server.py`: carga de `sites/` y llamada a `create_server`
-- [ ] Primer módulo real `sites/<web>.py` generado siguiendo `docs/GENERADOR.md`
-      ← **siguiente paso**: el usuario elige la web y graba 2-3 tareas en su PC
-- [ ] Registrar en Claude Code y probar de extremo a extremo
-- [x] Actualizar la sección "Comandos" de CLAUDE.md y el README
+## Fase 1: Núcleo ✅
+- [x] `mcp_maker/runtime.py`: `create_server(modules, prefix_tools=True) -> FastMCP`, autocontenido
+      (el exportador de la Fase 4 lo copia tal cual)
+- [x] `mcp_maker/server.py`: carga de `sites/` y servidor MCP por stdio
+- [x] `mcp_maker/login.py`: login manual en el perfil de la web
+- [x] `mcp_maker/recorder.py`: grabación manual (plan B), con capturas saneadas
+- [x] Bloqueo propio del perfil (en Windows Chromium permite abrirlo dos veces)
 
-## Fase 2: Robustez
-- [x] `mcp_maker/doctor.py` (SMOKE_TESTS; distinguir `SESSION_EXPIRED` de función rota, resultado
-      vacío y tiempo agotado; avisa de funciones de lectura sin smoke test)
-- [x] Rate limiting por web (`MIN_INTERVAL_S`) en el runtime
-- [x] Anotaciones `readOnlyHint` / `destructiveHint` según `WRITE_TOOLS`
-- [x] Logging a stderr y errores de tool legibles
-- [x] Tests con pytest del runtime (carga de módulos, esquema sin `ctx`, nombres válidos), del
-      grabador y de extremo a extremo con Chromium contra un servidor HTTP local
+## Fase 2: Robustez ✅
+- [x] `mcp_maker/doctor.py` (SMOKE_TESTS; `OK` / `SESION` / `VACIO` / `ROTA` / `INVALIDO`)
+- [x] Rate limiting por web, anotaciones `readOnlyHint`/`destructiveHint`, logs a stderr,
+      errores legibles sin el "Call log" de Playwright
+- [x] Tests del runtime, grabador, doctor y de extremo a extremo con Chromium
 
-## Fase 3: Automatizar la generación
-- [ ] Comando de Claude Code `/new-site <site> <url>` que encadene grabar → generar → doctor
-- [ ] Flujo de reparación: doctor falla → regrabar tarea → actualizar función
+## Fase 3: Generación autónoma
+- [x] `mcp_maker/explorer.py`: servidor MCP con el que Claude Code navega la web con el perfil
+      del usuario (snapshot con referencias, clic, escribir, peticiones de red, GET de prueba);
+      bloquea las escrituras hasta `allow_mutations` y avisa de captchas
+- [x] `mcp_maker/call.py`: ejecutar una función de lectura del módulo para verificarla
+- [x] `.mcp.json` con el explorador y el servidor principal
+- [x] `docs/GENERADOR.md` reescrito: reconocimiento → propuesta → revisión del usuario →
+      investigación → módulo → verificación → informe
+- [x] Comandos `/new-site`, `/add-tool` y `/fix-site`
+- [ ] Preautorizar en `.claude/settings.json` las tools de solo navegación del explorador y
+      `doctor`/`call` (decisión del usuario; `allow_mutations` siempre con confirmación)
+- [ ] **Primera web real de extremo a extremo** en el PC del usuario con `/new-site`
+      (← siguiente paso) y ajustar el explorador y el procedimiento con lo aprendido
 
 ## Fase 4: Exportar servidores independientes
 Objetivo: convertir `sites/<site>.py` en un servidor MCP propio que funcione fuera del repo

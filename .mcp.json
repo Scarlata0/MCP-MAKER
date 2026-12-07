@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mcp-maker-explorer": {
+      "command": "python",
+      "args": ["-m", "mcp_maker.explorer"]
+    },
+    "mcp-maker": {
+      "command": "python",
+      "args": ["-m", "mcp_maker.server"]
+    }
+  }
+}
