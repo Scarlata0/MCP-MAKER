@@ -41,6 +41,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "text/html", "<html><head><title>Ficha</title></head><body><h1>Dune</h1></body></html>")
         elif url.path == "/captcha":
             self._send(200, "text/html", "<html><body><p>Verify you are human</p></body></html>")
+        elif url.path == "/cf-challenge":
+            # Reto de Cloudflare en otro idioma: se detecta por la marca del HTML, no por el texto
+            self._send(403, "text/html", "<html><head><title>Hetkinen…</title></head><body><p>Odota</p>"
+                       "<script>window._cf_chl_opt = {cType: 'managed'};</script></body></html>")
+        elif url.path == "/cf-es":
+            self._send(403, "text/html", "<html><head><title>Un momento…</title></head>"
+                       "<body><h2>Verificación de seguridad en curso</h2></body></html>")
         else:
             self._send(404, "text/plain", "no")
 
@@ -133,6 +140,17 @@ async def test_unknown_ref_fails_fast(explorer, base_url):
 async def test_captcha_warning(explorer, base_url):
     await explorer.open("local", f"{base_url}/captcha", headless=True)
     assert "captcha" in (await explorer.snapshot())["warning"]
+
+
+@pytest.mark.parametrize("path", ["/cf-challenge", "/cf-es"])
+async def test_cloudflare_challenge_warning(explorer, base_url, path):
+    result = await explorer.open("local", f"{base_url}{path}", headless=True)
+    assert "antibot" in result["warning"]
+
+
+async def test_normal_page_has_no_warning(explorer, base_url):
+    result = await explorer.open("local", f"{base_url}/film/1", headless=True)
+    assert "warning" not in result
 
 
 async def test_requires_open_site():

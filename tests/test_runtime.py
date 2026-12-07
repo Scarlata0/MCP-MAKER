@@ -175,6 +175,21 @@ def test_error_message_strips_playwright_call_log():
     assert error_message(KeyError()) == "KeyError"
 
 
+def test_launch_error_message_distinguishes_missing_chromium(tmp_path):
+    from mcp_maker.runtime import launch_error_message
+
+    missing = RuntimeError(
+        "BrowserType.launch_persistent_context: Executable doesn't exist at C:\\x\\chrome.exe\n"
+        "Call log:\n  - cookie: session=SECRET"
+    )
+    msg = launch_error_message(tmp_path / "web", missing)
+    assert "playwright install chromium" in msg
+    assert "SECRET" not in msg and "otro proceso" not in msg
+
+    other = launch_error_message(tmp_path / "web", RuntimeError("Target closed"))
+    assert "Target closed" in other and "playwright install" not in other
+
+
 def test_profile_lock_is_exclusive(tmp_path):
     from mcp_maker.runtime import ProfileLock
 
