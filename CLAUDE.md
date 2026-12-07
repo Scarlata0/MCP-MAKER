@@ -10,7 +10,7 @@ Las sesiones (cookies) viven solo en el PC del usuario.
 Fase 1 casi completa: grabador, login, runtime y servidor implementados y con tests (incluida
 una prueba de extremo a extremo con Chromium). Falta el primer módulo real de `sites/`, que
 requiere que el usuario grabe tareas en su PC, y probarlo registrado en Claude Code.
-De la Fase 2 ya están rate limiting, anotaciones, logs a stderr y tests; falta `doctor.py`.
+La Fase 2 está completa (incluido `doctor.py`).
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -50,8 +50,8 @@ mcp-maker/
 │   ├── recorder.py         ← grabador de tareas → captures/<site>/*.jsonl
 │   ├── login.py            ← login manual en profiles/<site>/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
-│   └── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
-│                              (doctor.py y export.py: por implementar)
+│   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 4, por implementar)
 ├── sites/                  ← un módulo por web; _template.py es la referencia
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
@@ -74,11 +74,11 @@ pip install -e ".[dev]" && playwright install chromium
 python -m mcp_maker.recorder <site> <url>   # grabar tareas (navegador visible)
 python -m mcp_maker.login <site> [url]      # iniciar sesión a mano en el perfil de la web
 python -m mcp_maker.server                  # servidor MCP (stdio)
+python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión caducada, 1 rota)
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
-Previstos: `python -m mcp_maker.doctor [site]` (Fase 2) y `python -m mcp_maker.export <site>`
-(Fase 4).
+Previsto: `python -m mcp_maker.export <site>` (Fase 4).
 
 Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
 de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
@@ -118,6 +118,8 @@ para `profiles/` y `captures/`).
 - Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: grabador,
   login y servidor no pueden usar el mismo `profiles/<site>` simultáneamente.
 - Usar `context.request` (comparte cookies con el contexto del navegador) en lugar de `httpx`.
+- Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
+  cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
   esquema de la tool.

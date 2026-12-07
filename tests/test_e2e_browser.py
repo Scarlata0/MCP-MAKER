@@ -151,3 +151,17 @@ async def test_recorder_captures_labeled_traffic(base_url, tmp_path):
     assert "SECRET" not in search["url"]
     text = out.read_text(encoding="utf-8").lower()
     assert "session=ok" not in text and '"cookie"' not in text
+
+
+async def test_doctor_with_real_browser(base_url, tmp_path):
+    if not await _chromium_available():
+        pytest.skip("Chromium no disponible")
+    from mcp_maker.doctor import OK, check_module
+
+    module = make_module("local", SOURCE.format(base=base_url))
+    pool = BrowserPool(lambda site: tmp_path / site)
+    try:
+        results = await check_module(module, pool.get)
+    finally:
+        await pool.close()
+    assert [(r.function, r.status) for r in results] == [("search", OK)]

@@ -64,7 +64,14 @@ playwright install chromium
 Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_film`). Un perfil solo
 lo puede usar un proceso a la vez: cierra el grabador o el login antes de usar el servidor.
 
-Próximamente: `python -m mcp_maker.doctor <web>` para detectar funciones rotas.
+Para comprobar que las funciones siguen funcionando (las webs cambian):
+
+```powershell
+python -m mcp_maker.doctor letterboxd
+```
+
+Marca cada función como `OK`, `SESION` (inicia sesión otra vez), `VACIO` o `ROTA` (regraba esa
+tarea y pide a Claude Code que actualice el módulo). Nunca ejecuta funciones que modifican datos.
 
 ## Seguridad
 

@@ -56,7 +56,9 @@ sesiones, sin intermediarios.
 ### 5. Doctor (`mcp_maker/doctor.py`)
 - Para cada web (o la indicada), llama a las funciones de `SMOKE_TESTS` con sus argumentos de
   ejemplo y comprueba que no lanzan excepción y devuelven algo no vacío.
-- Distingue sesión caducada (redirección a login, 401/403) de función rota (cambió la web).
+- Distingue sesión caducada (`SESSION_EXPIRED`) de función rota (excepción o tiempo agotado) y
+  de resultado vacío. Nunca ejecuta funciones de `WRITE_TOOLS`.
+- Código de salida: 0 todo OK, 2 solo sesiones caducadas, 1 algún fallo.
 
 ### 6. Exportador (`mcp_maker/export.py`)
 - Genera `exports/<site>/`: un servidor MCP independiente para una sola web, que funciona sin

@@ -22,7 +22,8 @@ Instrucciones para Claude Code cuando el usuario pida "crea/actualiza el módulo
    **solo de lectura**.
 5. **Prohibido** copiar al código cookies, tokens, IDs de sesión o datos personales que aparezcan
    en las capturas.
-6. **Verifica** con `python -m mcp_maker.doctor <site>` (cuando exista) y corrige.
+6. **Verifica** con `python -m mcp_maker.doctor <site>` y corrige. Si sale `SESION`, pide al
+   usuario que inicie sesión con `python -m mcp_maker.login <site>`.
 7. **Informa al usuario:** tools creadas, cuáles modifican datos y dudas o supuestos.
 
 ## Si la captura no basta
