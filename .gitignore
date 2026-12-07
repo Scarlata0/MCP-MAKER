@@ -8,6 +8,9 @@ captures/
 cookies*.json
 storage_state*.json
 
+# --- Artefactos generados ---
+exports/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

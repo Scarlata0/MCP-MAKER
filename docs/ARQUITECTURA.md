@@ -54,6 +54,14 @@ sesiones, sin intermediarios.
   ejemplo y comprueba que no lanzan excepción y devuelven algo no vacío.
 - Distingue sesión caducada (redirección a login, 401/403) de función rota (cambió la web).
 
+### 6. Exportador (`mcp_maker/export.py`)
+- Genera `exports/<site>/`: un servidor MCP independiente para una sola web, que funciona sin
+  el repo ni MCP-MAKER instalado.
+- Copia `mcp_maker/runtime.py` (por eso el núcleo del runtime no puede importar nada más de
+  `mcp_maker`) junto con el módulo de la web, y añade `login.py`, `pyproject.toml` y `README.md`.
+- Las tools se exponen sin el prefijo `<site>__`, porque el cliente ya las agrupa por servidor.
+- El perfil se configura con `MCP_PROFILE_DIR` (por defecto, `profile/` junto al servidor).
+
 ## Decisiones de diseño
 
 | Decisión | Motivo |
@@ -64,6 +72,7 @@ sesiones, sin intermediarios.
 | Perfil persistente por web | Login manual una vez (con 2FA); la sesión no sale del PC |
 | API interna primero, DOM como respaldo | Los endpoints JSON son rápidos y estables; los selectores del DOM son frágiles |
 | Grabación guiada por tareas | Etiquetar cada tarea permite al generador saber qué peticiones corresponden a qué función |
+| Export autocontenido (copia el núcleo) en vez de depender del paquete | El servidor exportado sigue funcionando aunque MCP-MAKER cambie o no esté instalado; a cambio, no recibe mejoras salvo que se vuelva a exportar |
 
 ## Lo que no se copia de Bowmark
 
