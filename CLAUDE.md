@@ -17,11 +17,14 @@ Siguiente paso: Fase 1 de [docs/ROADMAP.md](docs/ROADMAP.md).
    relevante en `captures/<site>/*.jsonl`.
 2. **Generador** (Claude Code, siguiendo [docs/GENERADOR.md](docs/GENERADOR.md)): lee las
    capturas y escribe `sites/<site>.py` según [docs/CONTRATO_SITES.md](docs/CONTRATO_SITES.md).
-3. **Runtime** (`mcp_maker/server.py`): un solo servidor MCP (stdio) que carga todos los
+3. **Runtime** (`mcp_maker/runtime.py` + `mcp_maker/server.py`): un solo servidor MCP (stdio) que carga todos los
    `sites/*.py` y expone cada función pública como tool `<site>__<function>`, ejecutándola con
    el perfil local de esa web.
 4. **Doctor** (`mcp_maker/doctor.py`): ejecuta los `SMOKE_TESTS` de cada web para detectar
    funciones rotas por cambios en la web.
+5. **Exportador** (`mcp_maker/export.py`, Fase 4): convierte `sites/<site>.py` en un servidor MCP
+   independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
+   `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
 
 Detalle y decisiones de diseño: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
@@ -38,11 +41,12 @@ mcp-maker/
 │   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
 │   ├── GENERADOR.md        ← procedimiento para crear un módulo desde capturas
 │   └── ROADMAP.md
-├── mcp_maker/              ← grabador, login, servidor MCP, doctor (por implementar)
+├── mcp_maker/              ← grabador, login, runtime, servidor MCP, doctor, exportador (por implementar)
 ├── sites/                  ← un módulo por web; _template.py es la referencia
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
-└── profiles/               ← (ignorado por git) perfiles de Chromium con las sesiones
+├── profiles/               ← (ignorado por git) perfiles de Chromium con las sesiones
+└── exports/                ← (ignorado por git) servidores MCP independientes generados
 ```
 
 ## Stack
@@ -61,6 +65,7 @@ python -m mcp_maker.recorder <site> <url>   # grabar tareas
 python -m mcp_maker.login <site>            # iniciar sesión a mano en el perfil de la web
 python -m mcp_maker.server                  # servidor MCP (stdio)
 python -m mcp_maker.doctor [site]           # smoke tests
+python -m mcp_maker.export <site>           # servidor MCP independiente en exports/<site>/
 pytest
 ```
 
@@ -85,7 +90,8 @@ pytest
 ## Convenciones
 
 - Nombres de funciones y tools: `snake_case` ASCII en inglés. Los nombres de tool MCP deben
-  cumplir `^[a-zA-Z0-9_-]{1,64}$` (sin ñ ni tildes). Nombre expuesto: `<site>__<function>`.
+  cumplir `^[a-zA-Z0-9_-]{1,64}$` (sin ñ ni tildes). Nombre expuesto: `<site>__<function>` en el
+  servidor principal; solo `<function>` en los servidores exportados.
 - Docstrings, comentarios y documentación: en español. El docstring es lo que lee el agente
   para decidir cuándo usar la tool: di qué hace y qué devuelve.
 - Devolver respuestas **filtradas** (solo los campos útiles), nunca el JSON o HTML en bruto.
