@@ -6,22 +6,25 @@
 - [x] Plantilla `sites/_template.py`
 
 ## Fase 1: MVP (una web, 2-3 tareas de lectura)
-- [ ] `mcp_maker/recorder.py` según el formato de captura del contrato
-- [ ] `mcp_maker/login.py`
-- [ ] `mcp_maker/runtime.py`: núcleo reutilizable `create_server(modules, prefix_tools=True) -> FastMCP`
+- [x] `mcp_maker/recorder.py` según el formato de captura del contrato (oculta además valores con
+      pinta de contraseña/token en cabeceras, query y cuerpo)
+- [x] `mcp_maker/login.py`
+- [x] `mcp_maker/runtime.py`: núcleo reutilizable `create_server(modules, prefix_tools=True) -> FastMCP`
       (registro de tools sin `ctx`, contexto persistente perezoso). Debe ser autocontenido
       (sin importar nada más de `mcp_maker`), porque el exportador de la Fase 4 lo copia tal cual
-- [ ] `mcp_maker/server.py`: carga de `sites/` y llamada a `create_server`
+- [x] `mcp_maker/server.py`: carga de `sites/` y llamada a `create_server`
 - [ ] Primer módulo real `sites/<web>.py` generado siguiendo `docs/GENERADOR.md`
+      ← **siguiente paso**: el usuario elige la web y graba 2-3 tareas en su PC
 - [ ] Registrar en Claude Code y probar de extremo a extremo
-- [ ] Actualizar la sección "Comandos" de CLAUDE.md y el README
+- [x] Actualizar la sección "Comandos" de CLAUDE.md y el README
 
 ## Fase 2: Robustez
 - [ ] `mcp_maker/doctor.py` (SMOKE_TESTS; distinguir `SESSION_EXPIRED` de función rota)
-- [ ] Rate limiting por web (`MIN_INTERVAL_S`) en el runtime
-- [ ] Anotaciones `readOnlyHint` / `destructiveHint` según `WRITE_TOOLS`
-- [ ] Logging a stderr y errores de tool legibles
-- [ ] Tests con pytest del runtime (carga de módulos, esquema sin `ctx`, nombres válidos)
+- [x] Rate limiting por web (`MIN_INTERVAL_S`) en el runtime
+- [x] Anotaciones `readOnlyHint` / `destructiveHint` según `WRITE_TOOLS`
+- [x] Logging a stderr y errores de tool legibles
+- [x] Tests con pytest del runtime (carga de módulos, esquema sin `ctx`, nombres válidos), del
+      grabador y de extremo a extremo con Chromium contra un servidor HTTP local
 
 ## Fase 3: Automatizar la generación
 - [ ] Comando de Claude Code `/new-site <site> <url>` que encadene grabar → generar → doctor
@@ -36,7 +39,7 @@ Objetivo: convertir `sites/<site>.py` en un servidor MCP propio que funcione fue
   - `server.py` autocontenido: copia de `runtime.py` + el módulo de la web, con una cabecera
     que indique la versión de MCP-MAKER y la fecha de exportación
   - `login.py` propio para iniciar sesión en el perfil del servidor exportado
-  - `pyproject.toml` solo con `mcp` y `playwright`
+  - `pyproject.toml` solo con `mcp` (`<2`, mismas cotas que el principal) y `playwright`
   - `README.md` con instalación (Windows) y registro en Claude Code / Claude Desktop
 - [ ] Tools **sin prefijo** de web (`search_film`, no `letterboxd__search_film`): el cliente ya
       añade el nombre del servidor (`mcp__letterboxd__search_film`), así que el prefijo sobra
