@@ -1,31 +1,37 @@
 # MCP-MAKER
 
 Herramienta **local** que convierte webs en APIs para agentes vía MCP, sin servicios de terceros.
-Es una alternativa casera a Bowmark AI: el usuario graba tareas en un navegador, Claude Code genera
-un módulo Python por web y un único servidor MCP local expone esas funciones como tools.
-Las sesiones (cookies) viven solo en el PC del usuario.
+Es una alternativa casera a Bowmark AI: **Claude Code investiga la web por sí mismo** con un
+navegador (el explorador), propone qué tools crear, genera un módulo Python por web y un único
+servidor MCP local expone esas funciones como tools. El usuario solo revisa la propuesta, pide
+cambios o tools nuevas, inicia sesión y aprueba las escrituras. Las sesiones (cookies) viven
+solo en el PC del usuario.
 
 ## Estado actual
 
-Fase 1 casi completa: grabador, login, runtime y servidor implementados y con tests (incluida
-una prueba de extremo a extremo con Chromium). Falta el primer módulo real de `sites/`, que
-requiere que el usuario grabe tareas en su PC, y probarlo registrado en Claude Code.
-La Fase 2 está completa (incluido `doctor.py`).
+Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-site`, `/add-tool`,
+`/fix-site`) implementados y con tests. Siguiente paso: generar la primera web real de extremo
+a extremo en el PC del usuario con `/new-site` y ajustar el procedimiento con lo aprendido.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
 
-1. **Grabador** (`mcp_maker/recorder.py`): abre Chromium con un perfil persistente
-   (`profiles/<site>/`), el usuario etiqueta cada tarea y la realiza. Se guarda el tráfico
-   relevante en `captures/<site>/*.jsonl`.
-2. **Generador** (Claude Code, siguiendo [docs/GENERADOR.md](docs/GENERADOR.md)): lee las
-   capturas y escribe `sites/<site>.py` según [docs/CONTRATO_SITES.md](docs/CONTRATO_SITES.md).
-3. **Runtime** (`mcp_maker/runtime.py` + `mcp_maker/server.py`): un solo servidor MCP (stdio) que carga todos los
-   `sites/*.py` y expone cada función pública como tool `<site>__<function>`, ejecutándola con
-   el perfil local de esa web.
-4. **Doctor** (`mcp_maker/doctor.py`): ejecuta los `SMOKE_TESTS` de cada web para detectar
-   funciones rotas por cambios en la web.
-5. **Exportador** (`mcp_maker/export.py`, Fase 4): convierte `sites/<site>.py` en un servidor MCP
+1. **Explorador** (`mcp_maker/explorer.py`, servidor MCP `mcp-maker-explorer` en `.mcp.json`):
+   Claude Code abre la web con el perfil persistente (`profiles/<site>/`), navega, hace clic,
+   lee la página y estudia las peticiones de red. El tráfico se guarda saneado en
+   `captures/<site>/explore-*.jsonl`. Las escrituras están bloqueadas hasta `allow_mutations`.
+2. **Generador** (Claude Code, siguiendo [docs/GENERADOR.md](docs/GENERADOR.md) o los comandos
+   `/new-site`, `/add-tool`, `/fix-site`): reconoce la web, **propone un catálogo de tools al
+   usuario**, investiga las aprobadas y escribe `sites/<site>.py` según
+   [docs/CONTRATO_SITES.md](docs/CONTRATO_SITES.md).
+3. **Runtime** (`mcp_maker/runtime.py` + `mcp_maker/server.py`): un solo servidor MCP (stdio) que
+   carga todos los `sites/*.py` y expone cada función pública como tool `<site>__<function>`,
+   ejecutándola con el perfil local de esa web.
+4. **Verificación**: `mcp_maker/call.py` ejecuta una función de lectura y `mcp_maker/doctor.py`
+   los `SMOKE_TESTS` de cada web para detectar funciones rotas por cambios en la web.
+5. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
+   nunca maneja credenciales. **Grabador** (`mcp_maker/recorder.py`): grabación manual, plan B.
+6. **Exportador** (`mcp_maker/export.py`, Fase 4): convierte `sites/<site>.py` en un servidor MCP
    independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
    `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
 
@@ -38,19 +44,24 @@ mcp-maker/
 ├── CLAUDE.md               ← este archivo
 ├── README.md
 ├── pyproject.toml
-├── .claude/settings.json   ← bloquea la lectura de profiles/ y .env
+├── .mcp.json               ← servidores MCP del proyecto: explorador y servidor principal
+├── .claude/
+│   ├── settings.json       ← bloquea la lectura de profiles/ y .env
+│   └── commands/           ← /new-site, /add-tool, /fix-site
 ├── docs/
 │   ├── ARQUITECTURA.md
 │   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
-│   ├── GENERADOR.md        ← procedimiento para crear un módulo desde capturas
+│   ├── GENERADOR.md        ← procedimiento: explorar → proponer → generar → verificar
 │   └── ROADMAP.md
 ├── mcp_maker/
 │   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
 │   ├── console.py          ← lectura de consola async (grabador y login)
-│   ├── recorder.py         ← grabador de tareas → captures/<site>/*.jsonl
+│   ├── explorer.py         ← servidor MCP de exploración para Claude Code
+│   ├── recorder.py         ← grabación manual (plan B) y saneado de capturas
 │   ├── login.py            ← login manual en profiles/<site>/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
 │   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│   ├── call.py             ← ejecuta una función de lectura para verificarla
 │   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 4, por implementar)
 ├── sites/                  ← un módulo por web; _template.py es la referencia
 ├── tests/
@@ -71,14 +82,20 @@ mcp-maker/
 
 ```bash
 pip install -e ".[dev]" && playwright install chromium
-python -m mcp_maker.recorder <site> <url>   # grabar tareas (navegador visible)
-python -m mcp_maker.login <site> [url]      # iniciar sesión a mano en el perfil de la web
-python -m mcp_maker.server                  # servidor MCP (stdio)
+python -m mcp_maker.login <site> [url]      # el usuario inicia sesión a mano en el perfil
+python -m mcp_maker.explorer                # servidor MCP de exploración (lo arranca Claude Code)
+python -m mcp_maker.server                  # servidor MCP principal (stdio)
+python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
+python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
 python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión caducada, 1 rota)
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
 Previsto: `python -m mcp_maker.export <site>` (Fase 4).
+
+Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
+Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
+`python` de `.mcp.json` sea el del proyecto.
 
 Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
 de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
@@ -101,6 +118,9 @@ para `profiles/` y `captures/`).
    como no compatible.
 8. Fuera de alcance: banca, pagos y webs que manejen dinero.
 9. Las capturas nunca guardan las cabeceras `Cookie`, `Set-Cookie` ni `Authorization`.
+10. **Al explorar:** nunca escribir credenciales (el usuario usa `mcp_maker.login`) ni llamar a
+    `allow_mutations` sin el permiso explícito del usuario para esa acción. Proponer el
+    catálogo de tools y esperar su revisión antes de generar código.
 
 ## Convenciones
 
@@ -115,8 +135,9 @@ para `profiles/` y `captures/`).
 ## Trampas técnicas conocidas
 
 - **stdio:** el servidor MCP nunca escribe en stdout (rompe JSON-RPC). Todo log va a stderr.
-- Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: grabador,
-  login y servidor no pueden usar el mismo `profiles/<site>` simultáneamente.
+- Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: explorador,
+  grabador, login, `call`, doctor y servidor no pueden usar el mismo `profiles/<site>`
+  simultáneamente (`close_site` del explorador antes de `call`, `doctor` o `login`).
   Chromium solo lo impide en Linux (en Windows abre el perfil dos veces y puede corromper las
   cookies), así que `runtime.launch_context` lo garantiza con un bloqueo del sistema operativo
   en `profiles/<site>.lock`. Abrir perfiles siempre a través de `launch_context`.
@@ -126,6 +147,10 @@ para `profiles/` y `captures/`).
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
   esquema de la tool.
+- Explorador: las referencias `eN` salen de `locator.aria_snapshot(mode="ai")` y se usan con el
+  selector `aria-ref=eN`; cambian al navegar. Para esperar tras una acción no sirve
+  `wait_for_load_state("networkidle")` (se alcanza una vez por página): se cuentan las
+  peticiones en curso.
 
 ## Mantenimiento de este contexto
 

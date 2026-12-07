@@ -205,17 +205,19 @@ class ProfileLock:
         self._fh = None
 
 
-async def launch_context(playwright: Any, user_data_dir: Path, *, headless: bool) -> Any:
+async def launch_context(
+    playwright: Any, user_data_dir: Path, *, headless: bool, **launch_kwargs: Any
+) -> Any:
     """Abre un contexto persistente de Chromium sobre `user_data_dir`, con bloqueo exclusivo.
 
     El bloqueo se libera al cerrar el contexto. `MCP_CHROMIUM_PATH` permite usar un ejecutable
-    de Chromium concreto.
+    de Chromium concreto. `launch_kwargs` se pasan a `launch_persistent_context`.
     """
     user_data_dir = Path(user_data_dir)
     user_data_dir.mkdir(parents=True, exist_ok=True)
     lock = ProfileLock(user_data_dir)
     lock.acquire()
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = dict(launch_kwargs)
     if exe := os.environ.get("MCP_CHROMIUM_PATH"):
         kwargs["executable_path"] = exe
     try:

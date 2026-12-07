@@ -144,6 +144,7 @@ class Recorder:
         self.out_file = out_file
         self.task = UNLABELED
         self.counts: Counter[str] = Counter()
+        self.records: list[dict[str, Any]] = []  # en memoria, para el explorador
         self._fh = out_file.open("a", encoding="utf-8")
         self._pending: set[asyncio.Task] = set()
 
@@ -185,11 +186,16 @@ class Recorder:
         )
         self._fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         self._fh.flush()
+        self.records.append(record)
         self.counts[task] += 1
 
+    async def drain(self) -> None:
+        """Espera a que se guarden las respuestas pendientes."""
+        while self._pending:
+            await asyncio.gather(*list(self._pending), return_exceptions=True)
+
     async def finish(self) -> None:
-        if self._pending:
-            await asyncio.gather(*self._pending, return_exceptions=True)
+        await self.drain()
         self._fh.close()
 
     def summary(self) -> str:

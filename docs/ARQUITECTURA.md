@@ -9,33 +9,50 @@ sesiones, sin intermediarios.
 ## Flujo
 
 ```
-┌──────────────┐  tareas etiquetadas  ┌──────────────┐  código revisado  ┌────────────────┐
-│ 1. Grabador  │ ───────────────────► │ 2. Generador │ ────────────────► │ sites/<site>.py│
-│  Playwright  │  captures/*.jsonl    │ Claude Code  │                   │ + SMOKE_TESTS  │
-└──────────────┘                      └──────────────┘                   └───────┬────────┘
-                                                                                 │ carga
-┌────────────────────────────────────────────────────────────────────────────────▼───────┐
-│ 3. Runtime: un servidor MCP (stdio) → tools <site>__<function>                          │
-│    cada llamada se ejecuta con context.request del perfil profiles/<site>               │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
+ usuario: "/new-site <url>"            usuario: revisa y aprueba el catálogo
+        │                                        │
+┌───────▼────────┐  navega, clic, red   ┌────────▼───────┐  código verificado ┌────────────────┐
+│ 2. Generador   │ ◄──────────────────► │ 1. Explorador  │                    │ sites/<site>.py│
+│ Claude Code    │  captures/*.jsonl    │ MCP+Playwright │                    │ + SMOKE_TESTS  │
+│ (GENERADOR.md) │ ─────────────────────────────────────────────────────────► │                │
+└────────────────┘                                                            └───────┬────────┘
+                                                                                      │ carga
+┌─────────────────────────────────────────────────────────────────────────────────────▼──────┐
+│ 3. Runtime: un servidor MCP (stdio) → tools <site>__<function>                             │
+│    cada llamada se ejecuta con context.request del perfil profiles/<site>                  │
+└────────────────────────────────────────────────────────────────────────────────────────────┘
           ▲
-          │ 4. Doctor: ejecuta SMOKE_TESTS → si falla, regrabar la tarea y regenerar
+          │ 4. Verificación: call (una función) y doctor (SMOKE_TESTS) → /fix-site si algo falla
 ```
 
 ## Componentes
 
-### 1. Grabador (`mcp_maker/recorder.py`)
-- Lanza `chromium.launch_persistent_context("profiles/<site>", headless=False)`.
-- Bucle de consola: el usuario escribe el nombre de una tarea (`search_film`, `add_to_watchlist`…)
-  y luego la realiza en el navegador; `fin` termina.
-- Escucha `context.on("response")` y guarda solo `xhr`, `fetch` y `document`, con el cuerpo
-  truncado (JSON/HTML). Formato: ver [CONTRATO_SITES.md](CONTRATO_SITES.md#formato-de-captura).
-- Elimina `Cookie`, `Set-Cookie` y `Authorization` antes de escribir.
+### 1. Explorador (`mcp_maker/explorer.py`)
+- Servidor MCP (stdio) que Claude Code usa mientras genera; está en `.mcp.json`.
+- Abre `profiles/<site>` con `launch_context` (bloqueo de perfil, `service_workers="block"`).
+- Tools: `open_site`, `snapshot` (árbol de accesibilidad con referencias `eN`, de
+  `aria_snapshot(mode="ai")`), `screenshot`, `navigate`, `go_back`, `click`, `fill`, `press`,
+  `select_option`, `set_task`, `list_requests`, `get_request`, `fetch_get` (solo GET),
+  `allow_mutations` y `close_site`. Ninguna ejecuta JavaScript arbitrario.
+- Cada acción espera a que la red quede inactiva y devuelve las peticiones nuevas, sin
+  analítica ni publicidad.
+- Bloquea con `context.route` todo lo que no sea GET/HEAD/OPTIONS hasta `allow_mutations`, que
+  Claude Code solo usa con permiso del usuario. Avisa si detecta captchas o páginas antibot.
+- Guarda el tráfico con el mismo saneado y formato que el grabador
+  (`captures/<site>/explore-*.jsonl`).
 
 ### 2. Generador (Claude Code)
-- No es código del proyecto: es el procedimiento de [GENERADOR.md](GENERADOR.md), que Claude Code
-  sigue para convertir capturas en un módulo. Más adelante se empaquetará como comando
-  `/new-site`.
+- No es código del proyecto: es el procedimiento de [GENERADOR.md](GENERADOR.md), lanzado con
+  `/new-site`, `/add-tool` o `/fix-site` (`.claude/commands/`).
+- Reconocimiento con el explorador → **catálogo de tools propuesto al usuario** → investigación
+  de las aprobadas → `sites/<site>.py` → verificación con `call` y `doctor` → informe.
+
+### Grabador (`mcp_maker/recorder.py`), plan B
+- Grabación manual para tareas que el explorador no puede reproducir: el usuario etiqueta
+  cada tarea en la consola y la hace en el navegador.
+- Guarda `xhr`, `fetch` y `document` con el cuerpo truncado. Formato: ver
+  [CONTRATO_SITES.md](CONTRATO_SITES.md#formato-de-captura). Elimina `Cookie`, `Set-Cookie` y
+  `Authorization`, y oculta valores con pinta de contraseña o token.
 
 ### 3. Runtime (`mcp_maker/runtime.py` + `mcp_maker/server.py`)
 - `server.py` descubre los módulos con `pkgutil.iter_modules(sites.__path__)`, salvo los que
@@ -52,6 +69,10 @@ sesiones, sin intermediarios.
 ### 4. Login (`mcp_maker/login.py`)
 - Abre `profiles/<site>` en modo visible en `LOGIN_URL` para que el usuario inicie sesión a mano
   (incluido el 2FA). El código nunca maneja contraseñas.
+
+### Call (`mcp_maker/call.py`)
+- Ejecuta una función de **lectura** del módulo por el mismo camino que el servidor MCP, para
+  verificarla con distintos argumentos. Rechaza siempre las de `WRITE_TOOLS`.
 
 ### 5. Doctor (`mcp_maker/doctor.py`)
 - Para cada web (o la indicada), llama a las funciones de `SMOKE_TESTS` con sus argumentos de
@@ -77,7 +98,8 @@ sesiones, sin intermediarios.
 | `context.request` en vez de `httpx` | Hereda cookies, user-agent y huella del navegador: menos bloqueos y sin extraer cookies |
 | Perfil persistente por web | Login manual una vez (con 2FA); la sesión no sale del PC |
 | API interna primero, DOM como respaldo | Los endpoints JSON son rápidos y estables; los selectores del DOM son frágiles |
-| Grabación guiada por tareas | Etiquetar cada tarea permite al generador saber qué peticiones corresponden a qué función |
+| El modelo explora y propone; el usuario revisa | El usuario no programa ni graba: su trabajo es decidir qué tools quiere. Etiquetar cada tarea (`set_task`) permite saber qué peticiones corresponden a qué función |
+| Escrituras bloqueadas al explorar | Explorar no debe modificar la cuenta del usuario sin su permiso explícito |
 | Export autocontenido (copia el núcleo) en vez de depender del paquete | El servidor exportado sigue funcionando aunque MCP-MAKER cambie o no esté instalado; a cambio, no recibe mejoras salvo que se vuelva a exportar |
 
 ## Lo que no se copia de Bowmark
