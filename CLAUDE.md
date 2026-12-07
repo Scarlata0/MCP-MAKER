@@ -7,8 +7,11 @@ Las sesiones (cookies) viven solo en el PC del usuario.
 
 ## Estado actual
 
-Proyecto recién creado: **solo hay documentación, plantilla y estructura; no hay nada implementado.**
-Siguiente paso: Fase 1 de [docs/ROADMAP.md](docs/ROADMAP.md).
+Fase 1 casi completa: grabador, login, runtime y servidor implementados y con tests (incluida
+una prueba de extremo a extremo con Chromium). Falta el primer módulo real de `sites/`, que
+requiere que el usuario grabe tareas en su PC, y probarlo registrado en Claude Code.
+De la Fase 2 ya están rate limiting, anotaciones, logs a stderr y tests; falta `doctor.py`.
+Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
 
@@ -41,7 +44,14 @@ mcp-maker/
 │   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
 │   ├── GENERADOR.md        ← procedimiento para crear un módulo desde capturas
 │   └── ROADMAP.md
-├── mcp_maker/              ← grabador, login, runtime, servidor MCP, doctor, exportador (por implementar)
+├── mcp_maker/
+│   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
+│   ├── console.py          ← lectura de consola async (grabador y login)
+│   ├── recorder.py         ← grabador de tareas → captures/<site>/*.jsonl
+│   ├── login.py            ← login manual en profiles/<site>/
+│   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
+│   └── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│                              (doctor.py y export.py: por implementar)
 ├── sites/                  ← un módulo por web; _template.py es la referencia
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
@@ -52,22 +62,27 @@ mcp-maker/
 ## Stack
 
 - Python ≥ 3.11, Playwright (Chromium, API async), SDK oficial de MCP (`FastMCP`), pytest.
+- `mcp` fijado a `<2`: en `mcp` 2.x `FastMCP` pasó a llamarse `MCPServer` y cambió la API.
+  Migrar es una tarea aparte (afecta a `runtime.py` y a los exports).
 - El usuario trabaja principalmente en **Windows**: las rutas y comandos de la documentación
   de usuario deben funcionar allí.
 
 ## Comandos
 
-Previstos (actualizar esta sección cuando existan):
-
 ```bash
 pip install -e ".[dev]" && playwright install chromium
-python -m mcp_maker.recorder <site> <url>   # grabar tareas
-python -m mcp_maker.login <site>            # iniciar sesión a mano en el perfil de la web
+python -m mcp_maker.recorder <site> <url>   # grabar tareas (navegador visible)
+python -m mcp_maker.login <site> [url]      # iniciar sesión a mano en el perfil de la web
 python -m mcp_maker.server                  # servidor MCP (stdio)
-python -m mcp_maker.doctor [site]           # smoke tests
-python -m mcp_maker.export <site>           # servidor MCP independiente en exports/<site>/
-pytest
+pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
+
+Previstos: `python -m mcp_maker.doctor [site]` (Fase 2) y `python -m mcp_maker.export <site>`
+(Fase 4).
+
+Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
+de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
+para `profiles/` y `captures/`).
 
 ## Reglas (no negociables)
 

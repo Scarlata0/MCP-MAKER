@@ -8,10 +8,10 @@ Claude Desktop…), sin pasar por servicios de terceros.
 3. Un servidor MCP local expone esas funciones como tools, usando tu propia sesión del navegador,
    que nunca sale de tu PC.
 
-> **Estado:** en fase inicial. Hay documentación y estructura; la implementación empieza en la
-> Fase 1 de [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Estado:** Fase 1 casi terminada: grabador, login y servidor MCP funcionan; falta el primer
+> módulo de una web real. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Instalación (prevista, Windows)
+## Instalación (Windows)
 
 ```powershell
 git clone https://github.com/Scarlata0/MCP-MAKER.git
@@ -22,14 +22,49 @@ pip install -e ".[dev]"
 playwright install chromium
 ```
 
-## Uso (previsto)
+## Uso
 
-```powershell
-python -m mcp_maker.recorder letterboxd https://letterboxd.com   # grabar tareas
-# → pedir a Claude Code: "genera el módulo de letterboxd"
-python -m mcp_maker.doctor letterboxd                            # comprobar
-claude mcp add mcp-maker -- C:\ruta\MCP-MAKER\.venv\Scripts\python.exe -m mcp_maker.server
-```
+1. **Graba las tareas** que quieres automatizar. Se abre Chromium con un perfil propio para esa
+   web (`profiles/<web>/`). En la consola escribes el nombre de la tarea (`search_film`) y luego
+   la haces en el navegador; `fin` termina.
+
+   ```powershell
+   python -m mcp_maker.recorder letterboxd https://letterboxd.com
+   ```
+
+   Si la web necesita cuenta, inicia sesión **antes** de grabar (y cada vez que caduque). Las
+   capturas ocultan contraseñas y tokens, pero así ni siquiera pasan por ellas:
+
+   ```powershell
+   python -m mcp_maker.login letterboxd https://letterboxd.com/sign-in/
+   ```
+
+2. **Genera el módulo:** pide a Claude Code *"genera el módulo de letterboxd"*. Seguirá
+   [docs/GENERADOR.md](docs/GENERADOR.md) y escribirá `sites/letterboxd.py`.
+
+3. **Registra el servidor** en Claude Code (una sola vez; sirve para todas las webs):
+
+   ```powershell
+   claude mcp add mcp-maker -- C:\ruta\MCP-MAKER\.venv\Scripts\python.exe -m mcp_maker.server
+   ```
+
+   O en Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
+
+   ```json
+   {
+     "mcpServers": {
+       "mcp-maker": {
+         "command": "C:\\ruta\\MCP-MAKER\\.venv\\Scripts\\python.exe",
+         "args": ["-m", "mcp_maker.server"]
+       }
+     }
+   }
+   ```
+
+Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_film`). Un perfil solo
+lo puede usar un proceso a la vez: cierra el grabador o el login antes de usar el servidor.
+
+Próximamente: `python -m mcp_maker.doctor <web>` para detectar funciones rotas.
 
 ## Seguridad
 

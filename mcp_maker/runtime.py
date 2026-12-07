@@ -1,0 +1,331 @@
+"""Núcleo del runtime de MCP-MAKER: convierte módulos de web en un servidor MCP (FastMCP).
+
+IMPORTANTE: este archivo debe ser AUTOCONTENIDO. Solo puede importar la biblioteca estándar,
+`mcp` y `playwright`, nunca otros módulos de `mcp_maker`, porque el exportador (Fase 4) lo copia
+tal cual dentro de cada servidor independiente.
+
+Qué hace:
+- Valida cada módulo contra docs/CONTRATO_SITES.md.
+- Registra cada función async pública como tool (`<site>__<función>` o solo `<función>`), sin el
+  parámetro `ctx` en el esquema, con el docstring como descripción y anotaciones
+  `readOnlyHint`/`destructiveHint` según `WRITE_TOOLS`.
+- Abre de forma perezosa un contexto persistente de Chromium por web y lo reutiliza.
+- Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
+- Convierte las excepciones en errores de tool legibles. Los logs van a stderr, nunca a stdout.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import logging
+import os
+import re
+import sys
+import time
+import typing
+from collections.abc import Callable, Iterable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+log = logging.getLogger("mcp_maker")
+
+TOOL_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+FUNC_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
+SESSION_EXPIRED = "SESSION_EXPIRED"
+DEFAULT_LOGIN_HINT = "python -m mcp_maker.login {site}"
+
+# (nombre, tipos aceptados, obligatoria)
+_CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
+    ("SITE", (str,), True),
+    ("BASE_URL", (str,), True),
+    ("LOGIN_URL", (str, type(None)), True),
+    ("WRITE_TOOLS", (set, frozenset), True),
+    ("MIN_INTERVAL_S", (int, float), True),
+    ("HEADLESS", (bool,), False),
+    ("SMOKE_TESTS", (dict,), True),
+]
+
+
+def configure_logging(level: int = logging.INFO) -> None:
+    """Envía los logs de mcp_maker a stderr (stdout está reservado para JSON-RPC en stdio)."""
+    if any(getattr(h, "_mcp_maker", False) for h in log.handlers):
+        return
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler._mcp_maker = True  # type: ignore[attr-defined]
+    log.addHandler(handler)
+    log.setLevel(level)
+    log.propagate = False
+
+
+# --------------------------------------------------------------------------- validación
+
+
+def public_functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
+    """Funciones async públicas definidas en el módulo (las que se exponen como tools)."""
+    return {
+        name: obj
+        for name, obj in vars(module).items()
+        if not name.startswith("_")
+        and inspect.iscoroutinefunction(obj)
+        and getattr(obj, "__module__", None) == module.__name__
+    }
+
+
+def tool_name(site: str, func_name: str, prefix_tools: bool) -> str:
+    return f"{site}__{func_name}" if prefix_tools else func_name
+
+
+def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
+    """Comprueba que el módulo cumple el contrato. Devuelve la lista de problemas (vacía = ok)."""
+    errors: list[str] = []
+    for name, types_, required in _CONSTANTS:
+        if not hasattr(module, name):
+            if required:
+                errors.append(f"falta la constante {name}")
+            continue
+        if not isinstance(getattr(module, name), types_):
+            errors.append(f"{name} tiene un tipo no válido: {type(getattr(module, name)).__name__}")
+    if errors:
+        return errors
+
+    site = module.SITE
+    if not SITE_RE.match(site):
+        errors.append(f"SITE={site!r} no válido (minúsculas ASCII, dígitos y '_')")
+    if module.MIN_INTERVAL_S < 0:
+        errors.append("MIN_INTERVAL_S no puede ser negativo")
+
+    funcs = public_functions(module)
+    if not funcs:
+        errors.append("no define ninguna función async pública")
+    for fname, fn in funcs.items():
+        tname = tool_name(site, fname, prefix_tools)
+        if not FUNC_NAME_RE.match(fname):
+            errors.append(f"{fname}: el nombre debe ser snake_case ASCII")
+        if not TOOL_NAME_RE.match(tname):
+            errors.append(f"{fname}: el nombre de tool {tname!r} no cumple ^[a-zA-Z0-9_-]{{1,64}}$")
+        if not (fn.__doc__ or "").strip():
+            errors.append(f"{fname}: falta el docstring (es la descripción que lee el agente)")
+        params = list(inspect.signature(fn).parameters.values())
+        if not params or params[0].name != "ctx":
+            errors.append(f"{fname}: el primer parámetro debe ser ctx")
+            continue
+        try:
+            hints = typing.get_type_hints(fn)
+        except Exception as e:  # anotación que no se puede resolver
+            errors.append(f"{fname}: no se pueden resolver los type hints ({e})")
+            continue
+        for p in params[1:]:
+            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                errors.append(f"{fname}: no se admiten *args ni **kwargs")
+            elif p.name not in hints:
+                errors.append(f"{fname}: el parámetro {p.name!r} no tiene type hint")
+
+    for w in module.WRITE_TOOLS:
+        if w not in funcs:
+            errors.append(f"WRITE_TOOLS menciona {w!r}, que no es una función pública")
+    for s, kwargs in module.SMOKE_TESTS.items():
+        if s not in funcs:
+            errors.append(f"SMOKE_TESTS menciona {s!r}, que no es una función pública")
+        elif s in module.WRITE_TOOLS:
+            errors.append(f"SMOKE_TESTS no puede incluir {s!r}: modifica datos")
+        if not isinstance(kwargs, dict):
+            errors.append(f"SMOKE_TESTS[{s!r}] debe ser un dict de argumentos")
+    return errors
+
+
+# --------------------------------------------------------------------------- navegador
+
+
+async def launch_context(playwright: Any, user_data_dir: Path, *, headless: bool) -> Any:
+    """Abre un contexto persistente de Chromium sobre `user_data_dir`.
+
+    `MCP_CHROMIUM_PATH` permite usar un ejecutable de Chromium concreto.
+    """
+    user_data_dir = Path(user_data_dir)
+    user_data_dir.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, Any] = {}
+    if exe := os.environ.get("MCP_CHROMIUM_PATH"):
+        kwargs["executable_path"] = exe
+    try:
+        return await playwright.chromium.launch_persistent_context(
+            str(user_data_dir), headless=headless, **kwargs
+        )
+    except Exception as e:
+        raise RuntimeError(
+            f"no se pudo abrir el perfil {user_data_dir}. Un perfil solo puede usarlo un proceso "
+            f"a la vez: cierra el grabador, el login u otro servidor que lo esté usando. "
+            f"Detalle: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
+        ) from e
+
+
+class BrowserPool:
+    """Un contexto persistente de Chromium por web, abierto la primera vez que se necesita."""
+
+    def __init__(self, profile_dir: Callable[[str], Path]):
+        self._profile_dir = profile_dir
+        self._pw: Any = None
+        self._contexts: dict[str, Any] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._pw_lock = asyncio.Lock()
+
+    async def get(self, module: ModuleType) -> Any:
+        site = module.SITE
+        lock = self._locks.setdefault(site, asyncio.Lock())
+        async with lock:
+            if site in self._contexts:
+                return self._contexts[site]
+            async with self._pw_lock:
+                if self._pw is None:
+                    from playwright.async_api import async_playwright
+
+                    self._pw = await async_playwright().start()
+            path = self._profile_dir(site)
+            headless = getattr(module, "HEADLESS", True)
+            log.info("abriendo perfil de %s en %s (headless=%s)", site, path, headless)
+            ctx = await launch_context(self._pw, path, headless=headless)
+            ctx.on("close", lambda *_: self._contexts.pop(site, None))
+            self._contexts[site] = ctx
+            return ctx
+
+    async def close(self) -> None:
+        for site, ctx in list(self._contexts.items()):
+            try:
+                await ctx.close()
+            except Exception as e:
+                log.warning("error al cerrar el contexto de %s: %s", site, e)
+        self._contexts.clear()
+        if self._pw is not None:
+            await self._pw.stop()
+            self._pw = None
+
+
+class RateLimiter:
+    """Garantiza al menos `interval` segundos entre el inicio de dos llamadas."""
+
+    def __init__(self, interval: float):
+        self.interval = float(interval)
+        self._lock = asyncio.Lock()
+        self._last = float("-inf")
+
+    async def wait(self) -> None:
+        async with self._lock:
+            delay = self._last + self.interval - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last = time.monotonic()
+
+
+# --------------------------------------------------------------------------- tools
+
+
+def _make_tool(
+    fn: Callable[..., Any],
+    module: ModuleType,
+    name: str,
+    get_context: Callable[[ModuleType], Any],
+    limiter: RateLimiter,
+    login_hint: str,
+) -> Callable[..., Any]:
+    """Envuelve `fn(ctx, ...)` en `tool(...)`: inyecta el contexto y oculta `ctx` del esquema."""
+    hints = typing.get_type_hints(fn)
+    sig = inspect.signature(fn)
+    params = [
+        p.replace(annotation=hints.get(p.name, p.annotation))
+        for p in list(sig.parameters.values())[1:]
+    ]
+    ret = hints.get("return", sig.return_annotation)
+    site = module.SITE
+
+    async def tool(**kwargs: Any) -> Any:
+        started = time.monotonic()
+        try:
+            await limiter.wait()
+            ctx = await get_context(module)
+            result = await fn(ctx, **kwargs)
+        except ToolError:
+            raise
+        except Exception as e:
+            msg = str(e) or type(e).__name__
+            log.warning("%s falló: %s", name, msg)
+            if msg.startswith(SESSION_EXPIRED):
+                msg += f". Inicia sesión de nuevo con: {login_hint.format(site=site)}"
+            raise ToolError(msg) from e
+        log.info("%s ok en %.2fs", name, time.monotonic() - started)
+        return result
+
+    tool.__name__ = fn.__name__
+    tool.__qualname__ = fn.__name__
+    tool.__doc__ = inspect.cleandoc(fn.__doc__ or "")
+    tool.__signature__ = sig.replace(parameters=params, return_annotation=ret)  # type: ignore[attr-defined]
+    tool.__annotations__ = {p.name: p.annotation for p in params} | {"return": ret}
+    return tool
+
+
+def create_server(
+    modules: Iterable[ModuleType],
+    *,
+    profile_dir: Callable[[str], Path],
+    prefix_tools: bool = True,
+    name: str = "mcp-maker",
+    instructions: str | None = None,
+    login_hint: str = DEFAULT_LOGIN_HINT,
+    pool: Any = None,
+) -> FastMCP:
+    """Crea un servidor FastMCP con las funciones públicas de cada módulo como tools.
+
+    - `profile_dir(site)` devuelve la carpeta del perfil persistente de cada web.
+    - `prefix_tools=True` → tools `<site>__<función>` (servidor principal);
+      `False` → solo `<función>` (servidores exportados de una sola web).
+    - `pool` permite inyectar otro proveedor de contextos (tests); debe tener
+      `async get(module)` y `async close()`.
+    Lanza ValueError si algún módulo no cumple el contrato o hay nombres repetidos.
+    """
+    modules = list(modules)
+    pool = pool or BrowserPool(profile_dir)
+
+    @asynccontextmanager
+    async def lifespan(_server: FastMCP):
+        try:
+            yield {}
+        finally:
+            await pool.close()
+
+    server = FastMCP(name, instructions=instructions, lifespan=lifespan)
+    seen_sites: set[str] = set()
+    seen_tools: set[str] = set()
+    for module in modules:
+        errors = validate_module(module, prefix_tools)
+        if errors:
+            raise ValueError(f"{module.__name__}: " + "; ".join(errors))
+        if module.SITE in seen_sites:
+            raise ValueError(f"SITE {module.SITE!r} repetido")
+        seen_sites.add(module.SITE)
+        limiter = RateLimiter(module.MIN_INTERVAL_S)
+        for fname, fn in public_functions(module).items():
+            tname = tool_name(module.SITE, fname, prefix_tools)
+            if tname in seen_tools:
+                raise ValueError(f"tool {tname!r} repetida")
+            seen_tools.add(tname)
+            writes = fname in module.WRITE_TOOLS
+            annotations = ToolAnnotations(
+                readOnlyHint=not writes,
+                destructiveHint=writes,
+                openWorldHint=True,
+            )
+            server.add_tool(
+                _make_tool(fn, module, tname, pool.get, limiter, login_hint),
+                name=tname,
+                description=inspect.cleandoc(fn.__doc__ or ""),
+                annotations=annotations,
+            )
+            log.debug("tool registrada: %s (%s)", tname, "escritura" if writes else "lectura")
+    return server

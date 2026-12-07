@@ -37,13 +37,17 @@ sesiones, sin intermediarios.
   sigue para convertir capturas en un módulo. Más adelante se empaquetará como comando
   `/new-site`.
 
-### 3. Runtime (`mcp_maker/server.py`)
-- Descubre los módulos con `pkgutil.iter_modules(sites.__path__)`, salvo los que empiezan por `_`.
-- Registra cada función async pública como tool `<SITE>__<nombre>`, sin el parámetro `ctx`, con
-  su docstring como descripción y anotaciones `readOnlyHint`/`destructiveHint` según `WRITE_TOOLS`.
-- Abre de forma perezosa un `BrowserContext` persistente por web y lo reutiliza.
-- Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
-- Convierte las excepciones en errores de tool legibles. Nunca escribe en stdout.
+### 3. Runtime (`mcp_maker/runtime.py` + `mcp_maker/server.py`)
+- `server.py` descubre los módulos con `pkgutil.iter_modules(sites.__path__)`, salvo los que
+  empiezan por `_`; omite (con aviso en stderr) los que no importan o no cumplen el contrato, y
+  llama a `runtime.create_server(modules, profile_dir=..., prefix_tools=True)`.
+- `runtime.py` es autocontenido (solo stdlib, `mcp` y `playwright`) y hace el resto:
+  - Registra cada función async pública como tool `<SITE>__<nombre>`, sin el parámetro `ctx`, con
+    su docstring como descripción y anotaciones `readOnlyHint`/`destructiveHint` según `WRITE_TOOLS`.
+  - Abre de forma perezosa un `BrowserContext` persistente por web y lo reutiliza.
+  - Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
+  - Valida cada módulo contra el contrato y convierte las excepciones en errores de tool
+    legibles (a `SESSION_EXPIRED` le añade el comando de login). Nunca escribe en stdout.
 
 ### 4. Login (`mcp_maker/login.py`)
 - Abre `profiles/<site>` en modo visible en `LOGIN_URL` para que el usuario inicie sesión a mano
