@@ -66,6 +66,16 @@ def configure_logging(level: int = logging.INFO) -> None:
     log.propagate = False
 
 
+def error_message(exc: BaseException) -> str:
+    """Mensaje legible de una excepción, sin el "Call log" de Playwright.
+
+    Ese registro incluye las cabeceras de la petición (que pueden llevar cookies), así que no
+    debe llegar ni al agente ni a los logs.
+    """
+    msg = str(exc).split("Call log:", 1)[0].strip()
+    return msg or type(exc).__name__
+
+
 # --------------------------------------------------------------------------- validación
 
 
@@ -163,7 +173,7 @@ async def launch_context(playwright: Any, user_data_dir: Path, *, headless: bool
         raise RuntimeError(
             f"no se pudo abrir el perfil {user_data_dir}. Un perfil solo puede usarlo un proceso "
             f"a la vez: cierra el grabador, el login u otro servidor que lo esté usando. "
-            f"Detalle: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
+            f"Detalle: {error_message(e).splitlines()[0]}"
         ) from e
 
 
@@ -254,7 +264,7 @@ def _make_tool(
         except ToolError:
             raise
         except Exception as e:
-            msg = str(e) or type(e).__name__
+            msg = error_message(e)
             log.warning("%s falló: %s", name, msg)
             if msg.startswith(SESSION_EXPIRED):
                 msg += f". Inicia sesión de nuevo con: {login_hint.format(site=site)}"

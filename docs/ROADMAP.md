@@ -19,7 +19,8 @@
 - [x] Actualizar la sección "Comandos" de CLAUDE.md y el README
 
 ## Fase 2: Robustez
-- [ ] `mcp_maker/doctor.py` (SMOKE_TESTS; distinguir `SESSION_EXPIRED` de función rota)
+- [x] `mcp_maker/doctor.py` (SMOKE_TESTS; distinguir `SESSION_EXPIRED` de función rota, resultado
+      vacío y tiempo agotado; avisa de funciones de lectura sin smoke test)
 - [x] Rate limiting por web (`MIN_INTERVAL_S`) en el runtime
 - [x] Anotaciones `readOnlyHint` / `destructiveHint` según `WRITE_TOOLS`
 - [x] Logging a stderr y errores de tool legibles

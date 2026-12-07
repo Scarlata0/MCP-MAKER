@@ -165,3 +165,11 @@ def test_load_sites_reports_missing_site():
     assert "_template" not in site_names()
     modules, problems = load_sites("no_existe")
     assert modules == [] and "no_existe" in problems
+
+
+def test_error_message_strips_playwright_call_log():
+    from mcp_maker.runtime import error_message
+
+    e = RuntimeError("APIRequestContext.get: HTTP fail\nCall log:\n  - cookie: session=SECRET")
+    assert error_message(e) == "APIRequestContext.get: HTTP fail"
+    assert error_message(KeyError()) == "KeyError"
