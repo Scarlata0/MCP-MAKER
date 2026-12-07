@@ -155,26 +155,82 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
 # --------------------------------------------------------------------------- navegador
 
 
-async def launch_context(playwright: Any, user_data_dir: Path, *, headless: bool) -> Any:
-    """Abre un contexto persistente de Chromium sobre `user_data_dir`.
+class ProfileLock:
+    """Bloqueo exclusivo de un perfil, en `<perfil>.lock` junto a la carpeta del perfil.
 
-    `MCP_CHROMIUM_PATH` permite usar un ejecutable de Chromium concreto.
+    Chromium no lo garantiza en todos los sistemas: en Linux rechaza abrir un perfil en uso,
+    pero en Windows puede abrirlo dos veces y corromper las cookies. El bloqueo es del sistema
+    operativo (fcntl/msvcrt), así que se libera solo si el proceso muere.
+    """
+
+    def __init__(self, user_data_dir: Path):
+        user_data_dir = Path(user_data_dir)
+        self.path = user_data_dir.with_name(user_data_dir.name + ".lock")
+        self._fh: Any = None
+
+    def acquire(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(self.path, "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.close()
+            raise RuntimeError(
+                f"el perfil {self.path.with_suffix('')} ya está abierto. Un perfil solo puede "
+                f"usarlo un proceso a la vez: cierra el grabador, el login u otro servidor que "
+                f"lo esté usando."
+            ) from None
+        self._fh = fh
+
+    def release(self) -> None:
+        if self._fh is None:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                self._fh.seek(0)
+                msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        self._fh.close()
+        self._fh = None
+
+
+async def launch_context(playwright: Any, user_data_dir: Path, *, headless: bool) -> Any:
+    """Abre un contexto persistente de Chromium sobre `user_data_dir`, con bloqueo exclusivo.
+
+    El bloqueo se libera al cerrar el contexto. `MCP_CHROMIUM_PATH` permite usar un ejecutable
+    de Chromium concreto.
     """
     user_data_dir = Path(user_data_dir)
     user_data_dir.mkdir(parents=True, exist_ok=True)
+    lock = ProfileLock(user_data_dir)
+    lock.acquire()
     kwargs: dict[str, Any] = {}
     if exe := os.environ.get("MCP_CHROMIUM_PATH"):
         kwargs["executable_path"] = exe
     try:
-        return await playwright.chromium.launch_persistent_context(
+        context = await playwright.chromium.launch_persistent_context(
             str(user_data_dir), headless=headless, **kwargs
         )
     except Exception as e:
+        lock.release()
         raise RuntimeError(
             f"no se pudo abrir el perfil {user_data_dir}. Un perfil solo puede usarlo un proceso "
             f"a la vez: cierra el grabador, el login u otro servidor que lo esté usando. "
             f"Detalle: {error_message(e).splitlines()[0]}"
         ) from e
+    context.on("close", lambda *_: lock.release())
+    return context
 
 
 class BrowserPool:

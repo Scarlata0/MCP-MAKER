@@ -117,6 +117,9 @@ para `profiles/` y `captures/`).
 - **stdio:** el servidor MCP nunca escribe en stdout (rompe JSON-RPC). Todo log va a stderr.
 - Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: grabador,
   login y servidor no pueden usar el mismo `profiles/<site>` simultáneamente.
+  Chromium solo lo impide en Linux (en Windows abre el perfil dos veces y puede corromper las
+  cookies), así que `runtime.launch_context` lo garantiza con un bloqueo del sistema operativo
+  en `profiles/<site>.lock`. Abrir perfiles siempre a través de `launch_context`.
 - Usar `context.request` (comparte cookies con el contexto del navegador) en lugar de `httpx`.
 - Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
   cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
