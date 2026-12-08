@@ -12,7 +12,7 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 | `BASE_URL` | `str` | sí | URL raíz de la web |
 | `LOGIN_URL` | `str \| None` | sí | Página donde el usuario inicia sesión a mano; `None` si no hace falta sesión |
 | `WRITE_TOOLS` | `set[str]` | sí | Funciones que modifican datos (puede ser vacío) |
-| `MIN_INTERVAL_S` | `float` | sí | Pausa mínima entre peticiones a esta web (≥ 0.5 recomendado) |
+| `MIN_INTERVAL_S` | `float` | sí | Pausa mínima entre peticiones a esta web (≥ 0.5 recomendado). El runtime la aplica entre llamadas a tools **y entre cada `ctx.request.*`** dentro de una llamada; la navegación con páginas no pasa por el limitador |
 | `HEADLESS` | `bool` | no (def. `True`) | `False` si la web bloquea el modo headless |
 | `BROWSER` | `bool` | no (def. `True`) | `False` para módulos que solo usan una API: sin Chromium ni perfil; exige `LOGIN_URL = None` |
 | `SMOKE_TESTS` | `dict[str, dict]` | sí | Función de lectura → kwargs de ejemplo para `doctor` |

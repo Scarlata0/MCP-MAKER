@@ -17,6 +17,7 @@ Qué hace:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import logging
 import os
@@ -318,7 +319,7 @@ class BrowserPool:
 
 
 class RateLimiter:
-    """Garantiza al menos `interval` segundos entre el inicio de dos llamadas."""
+    """Garantiza al menos `interval` segundos entre dos usos consecutivos (llamadas o peticiones)."""
 
     def __init__(self, interval: float):
         self.interval = float(interval)
@@ -331,6 +332,67 @@ class RateLimiter:
             if delay > 0:
                 await asyncio.sleep(delay)
             self._last = time.monotonic()
+
+
+# La primera petición de cada llamada no espera: la llamada ya esperó al empezar.
+_FIRST_REQUEST_FREE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "mcp_maker_first_request_free", default=False
+)
+_REQUEST_METHODS = {"get", "post", "put", "patch", "delete", "head", "fetch"}
+
+
+async def begin_call(limiter: RateLimiter) -> None:
+    """Espera el intervalo de la web al empezar una llamada; su primera petición sale sin esperar."""
+    await limiter.wait()
+    _FIRST_REQUEST_FREE.set(True)
+
+
+class _ThrottledRequest:
+    """Envuelve `ctx.request`: cada petición respeta `MIN_INTERVAL_S` de la web.
+
+    Así las funciones que hacen varias peticiones en una sola llamada (paginación, consultas
+    compuestas) tampoco superan el ritmo permitido.
+    """
+
+    def __init__(self, request: Any, limiter: RateLimiter):
+        self._request = request
+        self._limiter = limiter
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._request, name)
+        if name not in _REQUEST_METHODS:
+            return attr
+
+        async def throttled(*args: Any, **kwargs: Any) -> Any:
+            if _FIRST_REQUEST_FREE.get():
+                _FIRST_REQUEST_FREE.set(False)
+            else:
+                await self._limiter.wait()
+            return await attr(*args, **kwargs)
+
+        return throttled
+
+
+class ThrottledContext:
+    """Contexto que se pasa a las funciones: igual que el real, pero con `request` limitado.
+
+    Las páginas (`ctx.new_page()` y la navegación) no pasan por aquí; el intervalo entre
+    llamadas a tools sí se aplica siempre.
+    """
+
+    def __init__(self, ctx: Any, limiter: RateLimiter):
+        self._ctx = ctx
+        request = getattr(ctx, "request", None)
+        self.request = _ThrottledRequest(request, limiter) if request is not None else None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ctx, name)
+
+    def __repr__(self) -> str:
+        return repr(self._ctx)
+
+    def __str__(self) -> str:
+        return str(self._ctx)
 
 
 # --------------------------------------------------------------------------- tools
@@ -357,8 +419,8 @@ def _make_tool(
     async def tool(**kwargs: Any) -> Any:
         started = time.monotonic()
         try:
-            await limiter.wait()
-            ctx = await get_context(module)
+            await begin_call(limiter)
+            ctx = ThrottledContext(await get_context(module), limiter)
             result = await fn(ctx, **kwargs)
         except ToolError:
             raise

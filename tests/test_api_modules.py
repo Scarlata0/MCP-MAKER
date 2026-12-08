@@ -111,3 +111,70 @@ def test_load_env(tmp_path, monkeypatch):
     assert os.environ["MCPM_TEST_EXISTING"] == "original"
     monkeypatch.delenv("MCPM_TEST_KEY")
     assert paths.load_env(tmp_path / "no-existe.env") is False
+
+
+MULTI = '''
+import time
+SITE = "multi"
+BASE_URL = "{base}"
+LOGIN_URL = None
+BROWSER = False
+WRITE_TOOLS = set()
+MIN_INTERVAL_S = 0.25
+SMOKE_TESTS = {{"three_requests": {{}}}}
+
+async def three_requests(ctx) -> list[float]:
+    """Hace tres peticiones seguidas y devuelve cuándo salió cada una."""
+    times = []
+    for _ in range(3):
+        times.append(time.monotonic())
+        await ctx.request.get(f"{{BASE_URL}}/search.json", params={{"q": "x"}})
+    return times
+'''
+
+
+async def test_min_interval_applies_between_requests_of_one_call(api_url, tmp_path):
+    module = make_module("multi", MULTI.format(base=api_url))
+    pool = BrowserPool(lambda site: tmp_path / site)
+    server = create_server([module], profile_dir=lambda site: tmp_path / site, pool=pool)
+    try:
+        import time
+
+        start = time.monotonic()
+        await server.call_tool("multi__three_requests", {})
+        first_call = time.monotonic() - start
+        # 3 peticiones: la primera sin espera, las otras dos separadas 0.25 s
+        assert 0.45 <= first_call < 1.5
+        start = time.monotonic()
+        await server.call_tool("multi__three_requests", {})
+        # la segunda llamada también espera el intervalo al empezar
+        assert time.monotonic() - start >= 0.7
+    finally:
+        await pool.close()
+
+
+async def test_doctor_also_throttles_requests(api_url, tmp_path):
+    import time
+
+    from mcp_maker.doctor import OK, check_module
+
+    module = make_module("multi", MULTI.format(base=api_url))
+    pool = BrowserPool(lambda site: tmp_path / site)
+    try:
+        start = time.monotonic()
+        results = await check_module(module, pool.get)
+        assert results[0].status == OK and time.monotonic() - start >= 0.45
+    finally:
+        await pool.close()
+
+
+def test_throttled_context_delegates():
+    from mcp_maker.runtime import RateLimiter, ThrottledContext
+
+    class Fake:
+        request = None
+        def new_page(self):
+            return "page"
+
+    ctx = ThrottledContext(Fake(), RateLimiter(0))
+    assert ctx.new_page() == "page" and ctx.request is None

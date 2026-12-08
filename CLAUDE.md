@@ -125,7 +125,9 @@ para `profiles/` y `captures/`).
    en tiempo de ejecución (nada de `eval`/`exec` ni de "scripts" enviados por el agente).
 5. Toda función que modifica datos en la web va en `WRITE_TOOLS` y se expone con
    `destructiveHint=True`; las de lectura, con `readOnlyHint=True`.
-6. Rate limiting por web obligatorio (`MIN_INTERVAL_S`).
+6. Rate limiting por web obligatorio (`MIN_INTERVAL_S`). El runtime lo aplica a cada
+   `ctx.request.*`, también dentro de una misma llamada; quien navegue con páginas debe espaciar
+   las acciones a mano.
 7. **No eludir captchas, antibot ni controles de acceso.** Si una web los muestra, se documenta
    como no compatible.
 8. Fuera de alcance: banca, pagos y webs que manejen dinero.

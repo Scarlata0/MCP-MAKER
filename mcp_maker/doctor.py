@@ -32,6 +32,8 @@ from mcp_maker.runtime import (
     SESSION_EXPIRED,
     BrowserPool,
     RateLimiter,
+    ThrottledContext,
+    begin_call,
     error_message,
     public_functions,
 )
@@ -77,9 +79,10 @@ async def check_module(
 
     funcs = public_functions(module)
     limiter = RateLimiter(module.MIN_INTERVAL_S)
+    ctx = ThrottledContext(ctx, limiter)  # el intervalo también entre peticiones internas
     results: list[Result] = []
     for fname, kwargs in module.SMOKE_TESTS.items():
-        await limiter.wait()
+        await begin_call(limiter)
         started = time.monotonic()
         try:
             value = await asyncio.wait_for(funcs[fname](ctx, **kwargs), timeout_s)
