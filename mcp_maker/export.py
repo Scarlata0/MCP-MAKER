@@ -66,8 +66,26 @@ def mcp_maker_version() -> str:
         return "desconocida"
 
 
+RUNTIME_IMPORT = "from mcp_maker import runtime"
+RUNTIME_IMPORT_EXPORTED = "import mcp_runtime as runtime"
+
+
+def rewrite_runtime_import(source: str) -> str:
+    """`from mcp_maker import runtime` (única forma admitida, en su propia línea) pasa a ser
+    `import mcp_runtime as runtime`: el export lleva su copia del runtime."""
+    lines = source.splitlines(keepends=True)
+    return "".join(
+        line.replace(RUNTIME_IMPORT, RUNTIME_IMPORT_EXPORTED, 1)
+        if line.strip() == RUNTIME_IMPORT else line
+        for line in lines
+    )
+
+
 def forbidden_imports(source: str) -> list[str]:
-    """Imports de `mcp_maker` o `sites` en el código del módulo (el export no los tendría)."""
+    """Imports de `mcp_maker` o `sites` en el código del módulo (el export no los tendría).
+
+    Llamar con el código ya pasado por `rewrite_runtime_import`.
+    """
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -87,7 +105,7 @@ def forbidden_imports(source: str) -> list[str]:
 def check_module(module: ModuleType, source: str) -> None:
     """Lanza ExportError si el módulo no cumple el contrato o no sería autocontenido."""
     errors = validate_module(module, prefix_tools=False)
-    if bad := forbidden_imports(source):
+    if bad := forbidden_imports(rewrite_runtime_import(source)):
         errors.append(f"importa {', '.join(bad)}: el servidor exportado no tendría esos módulos")
     errors += [f"análisis estático: {e}" for e in lint_source(source, getattr(module, "SITE", "?")).errors]
     if errors:
@@ -612,7 +630,7 @@ def write_export(module: ModuleType, module_file: Path, out: Path, force: bool =
     files = {
         MARKER: f"Exportado con MCP-MAKER {version} el {date} (web: {site}).\n",
         "mcp_runtime.py": RUNTIME_FILE.read_text(encoding="utf-8"),
-        "site_module.py": source,
+        "site_module.py": rewrite_runtime_import(source),
         "server.py": (SERVER_TEMPLATE.replace("__SITE__", site)
                       .replace("__BASE_URL__", module.BASE_URL)
                       .replace("__VERSION__", version).replace("__DATE__", date)),

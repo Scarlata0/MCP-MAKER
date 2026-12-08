@@ -240,3 +240,15 @@ def test_export_rejects_module_failing_lint(tmp_path):
     bad.write_text(source, encoding="utf-8")
     with pytest.raises(export.ExportError, match="análisis estático"):
         export.write_export(openlibrary, bad, tmp_path / "out")
+
+
+def test_runtime_import_is_rewritten(tmp_path):
+    """Un módulo que usa `from mcp_maker import runtime` (p. ej. letterboxd) se exporta con la
+    copia del runtime."""
+    from sites import letterboxd
+
+    out = export.write_export(letterboxd, Path(letterboxd.__file__), tmp_path / "lb")
+    code = (out / "site_module.py").read_text(encoding="utf-8")
+    assert "import mcp_runtime as runtime" in code and "from mcp_maker" not in code
+    assert export.forbidden_imports(code) == []
+    assert export.rewrite_runtime_import("x = 1\n  # from mcp_maker import runtime\n").count("mcp_runtime") == 0

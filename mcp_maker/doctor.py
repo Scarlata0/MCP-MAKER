@@ -8,8 +8,8 @@ web y clasifica el resultado:
 - OK: no lanza excepción y devuelve algo no vacío.
 - SESION: sesión caducada (`SESSION_EXPIRED`); hay que volver a iniciar sesión, no es un fallo
   del módulo.
-- ANTIBOT: la web muestra un reto antibot (`ANTIBOT`); no es un fallo del módulo y MCP-MAKER no
-  lo elude (regla 7): avisar al usuario.
+- ANTIBOT: la web pide verificación humana (`ANTIBOT`); no es un fallo del módulo: el
+  usuario la resuelve a mano con `mcp_maker.login`.
 - VACIO: no falla pero no devuelve nada; probablemente cambió la web.
 - ROTA: lanza una excepción; probablemente cambió la web → regrabar la tarea y regenerar.
 - INVALIDO: el módulo no se puede cargar o no cumple el contrato.
@@ -38,6 +38,7 @@ from mcp_maker.runtime import (
     RateLimiter,
     ThrottledContext,
     begin_call,
+    error_category,
     error_message,
     merge_settings,
     public_functions,
@@ -103,9 +104,10 @@ async def check_module(
             continue
         except Exception as e:
             msg = error_message(e)
-            if msg.startswith(SESSION_EXPIRED):
+            category = error_category(msg)
+            if category == SESSION_EXPIRED:
                 status = SESSION
-            elif msg.startswith(ANTIBOT_PREFIX):
+            elif category == ANTIBOT_PREFIX:
                 status = ANTIBOT
             else:
                 status = BROKEN
@@ -147,8 +149,8 @@ def print_report(results: list[Result], untested: dict[str, list[str]], out=sys.
         if r.status == SESSION:
             print(f"             → inicia sesión: python -m mcp_maker.login {r.site}", file=out)
         elif r.status == ANTIBOT:
-            print("             → la web pide verificación humana: no se elude (regla 7); "
-                  "documenta la tool como no compatible o espera y vuelve a probar", file=out)
+            print(f"             → resuelve la verificación: python -m mcp_maker.login {r.site}",
+                  file=out)
     for site, funcs in untested.items():
         if funcs:
             print(f"  aviso {site}: sin SMOKE_TESTS para {', '.join(funcs)}", file=out)
