@@ -12,9 +12,9 @@ solo en el PC del usuario.
 ## Estado actual
 
 Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-site`, `/add-tool`,
-`/fix-site`) implementados y con tests. Siguiente paso: generar la primera web real de extremo
-a extremo en el PC del usuario con `/new-site` y ajustar el procedimiento con lo aprendido;
-con eso se cierra la 1.0. Después, la Fase 4: servidor en una máquina virtual.
+`/fix-site`) implementados y con tests. Primera web real generada con `/new-site`:
+`sites/openlibrary.py` (API oficial, 14 lecturas, doctor OK). Siguiente paso: usar sus tools
+desde Claude Code en el PC del usuario; con eso se cierra la 1.0. Después, la Fase 4: servidor en una máquina virtual.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
