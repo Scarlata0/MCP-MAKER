@@ -78,6 +78,28 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
 - [x] `MIN_INTERVAL_S` también entre las peticiones internas de una misma llamada (las tools
       compuestas de Open Library hacían hasta 6 seguidas)
 
+## Adaptación al usuario (ideas de OpenTabs)
+Análisis completo en [IDEAS_OPENTABS.md](IDEAS_OPENTABS.md). Objetivo: que el servidor se adapte a
+cada usuario sin servicios externos ni tocar el código de las webs.
+
+- [x] `config.toml` local (ignorado por git) y `python -m mcp_maker.tools`: activar y desactivar
+      webs y tools; lo desactivado no se registra (ahorra contexto)
+- [x] Permisos por tool `off` / `ask` / `auto`; `ask` pide confirmación con la *elicitation* de
+      MCP y se niega si el cliente no la admite. Por defecto, escrituras `ask`
+- [x] `auto` de escritura ligado a la huella del módulo (`reviewed`); conceder `auto` y `review`
+      exigen consola interactiva y están bloqueados al agente en `.claude/settings.json`
+- [x] `SETTINGS` por web (contrato) con valores del usuario en `ctx.settings`
+- [x] Auditoría en `logs/audit.jsonl` (sin valores de argumentos) y `tools log`
+- [ ] Comprobar en el PC del usuario que Claude Code muestra la confirmación (elicitation) de
+      una escritura real (la primera web con escrituras)
+- [ ] Tool `mcp_maker__status`: webs cargadas, estado de sesión conocido (último
+      `SESSION_EXPIRED`) y comando de login, para que el agente sepa qué tiene disponible
+- [ ] Recarga en caliente de `sites/` y `config.toml` sin reiniciar Claude Code
+      (`remove_tool`/`add_tool` + notificación `tools/list_changed`)
+- [ ] (A estudiar) Modo "Chrome del usuario" vía CDP como alternativa a los perfiles aislados:
+      solo con un perfil de Chrome dedicado, nunca el principal (ver riesgos en IDEAS_OPENTABS.md)
+- [ ] El exportador (Fase 5) usa `ToolPolicy` con un `config.toml` propio del servidor exportado
+
 ## 🏁 Versión 1.0 ✅ (2026-12-08)
 Cerrada con Open Library: generada con `/new-site`, verificada con el doctor y usada desde
 Claude Code en el PC del usuario. La condición era que la 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con

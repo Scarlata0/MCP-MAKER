@@ -20,7 +20,7 @@ import json
 import sys
 from typing import Any
 
-from mcp_maker import paths
+from mcp_maker import config, paths
 from mcp_maker.runtime import BrowserPool, create_server, public_functions
 
 
@@ -72,7 +72,8 @@ async def call(site: str, function: str, kwargs: dict[str, Any]) -> Any:
             f"Pruébala como tool MCP ({site}__{function}) con la confirmación del usuario."
         )
     pool = BrowserPool(paths.profile_dir)
-    server = create_server([module], profile_dir=paths.profile_dir, pool=pool)
+    policy = config.SettingsPolicy(config.load_or_default())  # ajustes del usuario (ctx.settings)
+    server = create_server([module], profile_dir=paths.profile_dir, pool=pool, policy=policy)
     try:
         result = await server.call_tool(f"{site}__{function}", kwargs)
     finally:

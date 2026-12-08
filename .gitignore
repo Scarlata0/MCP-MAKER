@@ -7,6 +7,11 @@ captures/
 !.env.example
 cookies*.json
 storage_state*.json
+logs/
+
+# --- Configuración local del usuario (webs y tools activas, permisos, ajustes) ---
+config.toml
+config.tmp
 
 # --- Artefactos generados ---
 exports/

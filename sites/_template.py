@@ -19,6 +19,9 @@ HEADLESS = True
 SMOKE_TESTS: dict[str, dict] = {          # solo funciones de lectura
     "search_items": {"query": "test", "limit": 3},
 }
+# Opcional: preferencias del usuario con su valor por defecto; se leen en ctx.settings["..."]
+# y se cambian con `python -m mcp_maker.tools settings example language=es`.
+# SETTINGS = {"language": "en"}
 
 
 async def search_items(ctx: BrowserContext, query: str, limit: int = 10) -> list[dict]:

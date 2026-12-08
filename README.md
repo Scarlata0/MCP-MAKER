@@ -64,6 +64,26 @@ chat. `.env` no se sube a GitHub y Claude Code no puede leerlo.
 Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_films`). Tras crear o
 cambiar tools, reinicia Claude Code para que las cargue.
 
+### Adaptarlo a ti: qué tools cargar, permisos y ajustes
+
+Por defecto se cargan todas las webs y tools, las lecturas se ejecutan sin preguntar y **cada
+escritura te pide confirmación** en Claude Code antes de ejecutarse. Puedes cambiarlo:
+
+```powershell
+python -m mcp_maker.tools list                                  # qué hay y con qué permiso
+python -m mcp_maker.tools disable openlibrary trending_books    # quitar una tool que no usas
+python -m mcp_maker.tools disable openlibrary                   # quitar una web entera
+python -m mcp_maker.tools permission letterboxd rate_film auto  # no preguntar para esa escritura
+python -m mcp_maker.tools settings letterboxd language=es       # ajustes de la web, si tiene
+python -m mcp_maker.tools log                                   # últimas llamadas a tools
+```
+
+- Lo que desactivas no se carga, así que no gasta contexto del agente.
+- `auto` en una escritura solo vale para el código que aprobaste: si el módulo de la web cambia,
+  vuelve a pedirte confirmación hasta que lo apruebes con `python -m mcp_maker.tools review <web>`.
+  Estos dos comandos solo funcionan escritos por ti en la consola, nunca desde Claude Code.
+- Todo se guarda en `config.toml` (no se sube a GitHub). Reinicia Claude Code para aplicarlo.
+
 ### Usar las tools fuera de esta carpeta
 
 En Claude Code (en cualquier carpeta):
@@ -104,7 +124,9 @@ grabación: `python -m mcp_maker.recorder letterboxd https://letterboxd.com`.
 - Los perfiles de navegador (`profiles/`) y las capturas (`captures/`) están en `.gitignore`:
   contienen tu sesión y tus datos. No los subas nunca.
 - El servidor solo ejecuta funciones escritas y revisadas; las que modifican datos se marcan
-  como destructivas.
+  como destructivas y te piden confirmación (salvo que tú digas lo contrario).
+- Cada llamada a una tool queda anotada en `logs/audit.jsonl` (sin los valores de los
+  argumentos), para que puedas revisar qué ha hecho el agente.
 - Mientras explora, el explorador bloquea cualquier petición que pueda modificar datos hasta
   que tú lo apruebes, y se detiene si aparece un captcha.
 - No está pensado para banca ni pagos, ni para saltarse captchas o protecciones antibot.

@@ -14,8 +14,10 @@ solo en el PC del usuario.
 Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-site`, `/add-tool`,
 `/fix-site`) implementados y con tests. Primera web real generada con `/new-site`:
 `sites/openlibrary.py` (API oficial, 14 lecturas, doctor OK), usada desde Claude Code en el PC
-del usuario: **1.0 cerrada** (2026-12-08). Siguiente paso: la Fase 4, servidor en una máquina
-virtual.
+del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de OpenTabs,
+[docs/IDEAS_OPENTABS.md](docs/IDEAS_OPENTABS.md)): `config.toml` con webs y tools activas,
+permisos `off`/`ask`/`auto`, ajustes por web y auditoría. Siguiente paso: la Fase 4, servidor
+en una máquina virtual.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -37,9 +39,13 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
    ejecutándola con el perfil local de esa web.
 4. **Verificación**: `mcp_maker/call.py` ejecuta una función de lectura y `mcp_maker/doctor.py`
    los `SMOKE_TESTS` de cada web para detectar funciones rotas por cambios en la web.
-5. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
+5. **Política del usuario** (`mcp_maker/config.py` + `python -m mcp_maker.tools`): `config.toml`
+   (ignorado por git) decide qué webs y tools se cargan, qué permiso tiene cada una (`auto`,
+   `ask` con confirmación por *elicitation*, `off`), los ajustes de cada web (`ctx.settings`) y
+   anota cada llamada en `logs/audit.jsonl`. Por defecto, las escrituras piden confirmación.
+6. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
    nunca maneja credenciales. **Grabador** (`mcp_maker/recorder.py`): grabación manual, plan B.
-6. **Exportador** (`mcp_maker/export.py`, Fase 5): convierte `sites/<site>.py` en un servidor MCP
+7. **Exportador** (`mcp_maker/export.py`, Fase 5): convierte `sites/<site>.py` en un servidor MCP
    independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
    `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
 
@@ -60,6 +66,7 @@ mcp-maker/
 │   ├── ARQUITECTURA.md
 │   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
 │   ├── GENERADOR.md        ← procedimiento: explorar → proponer → generar → verificar
+│   ├── IDEAS_OPENTABS.md   ← qué se adapta de OpenTabs y qué no
 │   └── ROADMAP.md
 ├── mcp_maker/
 │   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
@@ -69,12 +76,16 @@ mcp-maker/
 │   ├── login.py            ← login manual en profiles/<site>/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
 │   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│   ├── config.py           ← config.toml: webs/tools activas, permisos, ajustes, auditoría
+│   ├── tools.py            ← CLI para editar config.toml (list, enable, permission, ...)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
 │   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
 ├── sites/                  ← un módulo por web; _template.py (navegador) y _template_api.py (API)
 ├── .env.example            ← modelo de .env para claves de API (.env nunca se sube ni se lee)
+├── config.example.toml     ← modelo de config.toml (config.toml: local, ignorado por git)
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
+├── logs/                   ← (ignorado por git) audit.jsonl con las llamadas a tools
 ├── profiles/               ← (ignorado por git) perfiles de Chromium con las sesiones
 └── exports/                ← (ignorado por git) servidores MCP independientes generados
 ```
@@ -97,6 +108,7 @@ python -m mcp_maker.server                  # servidor MCP principal (stdio)
 python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
 python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
 python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión caducada, 1 rota)
+python -m mcp_maker.tools list|enable|disable|permission|review|settings|log   # config.toml
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
@@ -106,6 +118,10 @@ Previstos: `python -m mcp_maker.server --http` con token (Fase 4, servidor en un
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
 `python` de `.mcp.json` sea el del proyecto.
+
+`config.toml` lo edita el usuario con `python -m mcp_maker.tools`. Conceder `auto` a una
+escritura y aprobar un módulo (`review`) exigen consola interactiva; además
+`.claude/settings.json` bloquea al agente esos comandos y la edición de `config.toml`.
 
 Claves de API: en `.env` (copiado de `.env.example`), que cargan el servidor, `call` y el
 doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
@@ -136,6 +152,9 @@ para `profiles/` y `captures/`).
 10. **Al explorar:** nunca escribir credenciales (el usuario usa `mcp_maker.login`) ni llamar a
     `allow_mutations` sin el permiso explícito del usuario para esa acción. Proponer el
     catálogo de tools y esperar su revisión antes de generar código.
+11. **Los permisos son del usuario.** Claude Code nunca edita `config.toml` ni se concede
+    permisos (`mcp_maker.tools permission ... auto`, `review`); como mucho le dice al usuario qué
+    comando escribir. El runtime nunca ejecuta una tool `ask` sin la confirmación de una persona.
 
 ## Convenciones
 
@@ -164,7 +183,11 @@ para `profiles/` y `captures/`).
   navegador cargue la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse
   tras muchas pruebas. Es un control antibot (regla 7): el explorador lo marca con `warning`.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
-  esquema de la tool.
+  esquema de la tool. Para pedir confirmaciones, el envoltorio añade un parámetro oculto
+  `mcp_request_ctx` anotado con `Context` (FastMCP lo inyecta y lo quita del esquema; no puede
+  empezar por `_`, FastMCP lo rechaza).
+- Elicitation: el runtime comprueba `session.client_params.capabilities.elicitation`; sin ella,
+  una tool `ask` se rechaza (nunca se ejecuta sin confirmar).
 - Explorador: las referencias `eN` salen de `locator.aria_snapshot(mode="ai")` y se usan con el
   selector `aria-ref=eN`; cambian al navegar. Para esperar tras una acción no sirve
   `wait_for_load_state("networkidle")` (se alcanza una vez por página): se cuentan las
