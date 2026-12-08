@@ -115,12 +115,30 @@ Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores po
 - Código de salida: 0 todo OK, 2 solo sesiones caducadas, 1 algún fallo.
 
 ### 6. Exportador (`mcp_maker/export.py`)
-- Genera `exports/<site>/`: un servidor MCP independiente para una sola web, que funciona sin
-  el repo ni MCP-MAKER instalado.
-- Copia `mcp_maker/runtime.py` (por eso el núcleo del runtime no puede importar nada más de
-  `mcp_maker`) junto con el módulo de la web, y añade `login.py`, `pyproject.toml` y `README.md`.
+- `python -m mcp_maker.export <site> [--out DIR] [--force]` genera `exports/<site>/`: un
+  servidor MCP independiente para una sola web, que funciona sin el repo ni MCP-MAKER instalado
+  (solo `mcp<2` y `playwright`).
+- Antes valida el módulo con `validate_module(module, prefix_tools=False)` y rechaza los que
+  importan `mcp_maker` o `sites` (no serían autocontenidos).
+- Contenido: `mcp_runtime.py` (copia literal de `mcp_maker/runtime.py`; por eso el núcleo del
+  runtime no puede importar nada más de `mcp_maker`), `site_module.py` (copia literal del
+  módulo), `server.py` (cabecera con versión de MCP-MAKER y fecha), `login.py`,
+  `pyproject.toml` + `requirements.txt`, `README.md` (instalación en Windows, login, registro en
+  Claude Code y Claude Desktop, lista de tools), `config.example.toml`, `.gitignore` y la marca
+  `.mcp-maker-export`. No copia nada de `profiles/`, `captures/`, `.env`, `logs/` ni
+  `config.toml` del repo.
 - Las tools se exponen sin el prefijo `<site>__`, porque el cliente ya las agrupa por servidor.
+  Mantiene anotaciones, rate limiting y logs a stderr: es el mismo runtime.
 - El perfil se configura con `MCP_PROFILE_DIR` (por defecto, `profile/` junto al servidor).
+  `server.py` carga `.env` junto a él con un lector mínimo propio (sin `python-dotenv`).
+- Política: `server.py` define su propia `ToolPolicy`, que lee un `config.toml` opcional junto
+  al servidor (`disabled_tools`, `[defaults] writes`, `[permissions]`, `[settings]`), editado
+  a mano. Por defecto, lecturas `auto` y escrituras `ask`, como el principal; si el archivo no es
+  válido, avisa en stderr y usa los valores por defecto. Sin huella (`reviewed`), CLI ni
+  auditoría: el servidor exportado es de quien lo instala.
+- Es una copia congelada: para recibir mejoras se vuelve a exportar. `--force` solo reescribe
+  los archivos generados, y solo en una carpeta con la marca de export; nunca borra `profile/`,
+  `.env` ni `config.toml`.
 
 ## Decisiones de diseño
 
