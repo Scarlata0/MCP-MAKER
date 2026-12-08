@@ -12,12 +12,23 @@ Qué hace:
 - Abre de forma perezosa un contexto persistente de Chromium por web y lo reutiliza.
 - Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
 - Convierte las excepciones en errores de tool legibles. Los logs van a stderr, nunca a stdout.
+
+Rama `antibot-humano` (uso personal y pruebas; la regla 7 está relajada):
+- Modo sigiloso (`MCP_STEALTH`, activo por defecto): quita las marcas de automatización
+  (`navigator.webdriver`, `--enable-automation`) y en headless sustituye `HeadlessChrome` por
+  `Chrome` en el user-agent, también en `ctx.request`. `MCP_BROWSER_CHANNEL=chrome` usa el Chrome
+  instalado en vez del Chromium de Playwright.
+- Retos antibot: `challenge_present`, `is_challenge_response`, `pass_challenge` y
+  `wait_for_human` detectan el reto y, con navegador visible, esperan a que el usuario lo
+  resuelva. `CHALLENGE_REQUIRED` indica que hay que resolverlo a mano con `mcp_maker.login`.
+- `browser_fetch` hace un GET desde la propia página (huella y cookies del navegador real).
 """
 
 from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import os
 import re
@@ -41,6 +52,23 @@ FUNC_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 SESSION_EXPIRED = "SESSION_EXPIRED"
 DEFAULT_LOGIN_HINT = "python -m mcp_maker.login {site}"
+CHALLENGE_REQUIRED = "CHALLENGE_REQUIRED"
+DEFAULT_CHALLENGE_HINT = "python -m mcp_maker.login {site} {url}"
+
+# Marcas de captchas y retos antibot (las usa también el explorador).
+CHALLENGE_URL_HINTS = (
+    "recaptcha", "hcaptcha", "challenges.cloudflare.com", "turnstile", "arkoselabs", "funcaptcha",
+    "captcha-delivery", "px-captcha", "perimeterx", "geo.captcha",
+)
+CHALLENGE_TEXT_HINTS = (
+    "verify you are human", "are you a robot", "unusual traffic", "just a moment...",
+    "just a moment…", "performing security verification", "checking your browser",
+    "verifica que eres humano", "no soy un robot", "comprobando tu navegador", "captcha",
+    "un momento…", "verificación de seguridad en curso",
+)
+# Marcas en el HTML de las páginas de reto, independientes del idioma. `_cf_chl_opt` solo
+# aparece en el reto de Cloudflare, no en el script pasivo (`jsd/oneshot`) de las páginas normales.
+CHALLENGE_HTML_HINTS = ("window._cf_chl_opt", "/orchestrate/chl_page/")
 
 # (nombre, tipos aceptados, obligatoria)
 _CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
@@ -161,6 +189,149 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
 # --------------------------------------------------------------------------- navegador
 
 
+def stealth_enabled() -> bool:
+    """Modo sigiloso activo salvo que `MCP_STEALTH` sea 0/false/no."""
+    return os.environ.get("MCP_STEALTH", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def stealth_launch_kwargs(launch_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Añade a los argumentos de lanzamiento lo que quita las marcas de automatización."""
+    kwargs = dict(launch_kwargs)
+    args = list(kwargs.get("args") or [])
+    if not any(a.startswith("--disable-blink-features") for a in args):
+        args.append("--disable-blink-features=AutomationControlled")
+    kwargs["args"] = args
+    ignored = kwargs.get("ignore_default_args")
+    if ignored is not True:
+        ignored = list(ignored or [])
+        if "--enable-automation" not in ignored:
+            ignored.append("--enable-automation")
+        kwargs["ignore_default_args"] = ignored
+    return kwargs
+
+
+def real_user_agent(user_agent: str) -> str:
+    """El user-agent que enviaría el mismo navegador con ventana."""
+    return user_agent.replace("HeadlessChrome", "Chrome")
+
+
+async def _apply_stealth(context: Any) -> None:
+    """En headless, hace que páginas y `context.request` usen el user-agent de Chrome normal."""
+    page = context.pages[0] if context.pages else await context.new_page()
+    ua = await page.evaluate("navigator.userAgent")
+    real = real_user_agent(ua)
+    if real == ua:
+        return
+    await context.set_extra_http_headers({"User-Agent": real})
+    script = (
+        "(() => { const ua = %s; const av = ua.replace(/^Mozilla\\//, '');"
+        " Object.defineProperty(Navigator.prototype, 'userAgent', {get: () => ua});"
+        " Object.defineProperty(Navigator.prototype, 'appVersion', {get: () => av}); })();"
+    ) % json.dumps(real)
+    await context.add_init_script(script)
+
+
+def is_challenge_response(status: int, headers: dict[str, str], body: str = "") -> bool:
+    """True si una respuesta HTTP es un reto antibot (Cloudflare u otros)."""
+    low = {k.lower(): v for k, v in (headers or {}).items()}
+    if low.get("cf-mitigated", "").lower() == "challenge":
+        return True
+    if status in (403, 429, 503):
+        text = (body or "")[:20_000]
+        if any(h in text for h in CHALLENGE_HTML_HINTS):
+            return True
+        if any(h in text.lower() for h in ("just a moment", "captcha", "verify you are human")):
+            return True
+    return False
+
+
+async def challenge_present(page: Any) -> bool:
+    """True si la página muestra un captcha o un reto antibot."""
+    try:
+        if any(h in f.url.lower() for f in page.frames for h in CHALLENGE_URL_HINTS):
+            return True
+        html = await page.content()
+        if any(h in html for h in CHALLENGE_HTML_HINTS):
+            return True
+        body = await page.locator("body").inner_text(timeout=2_000)
+        text = ((await page.title()) + " " + body[:5_000]).lower()
+    except Exception as e:
+        log.debug("no se pudo comprobar si hay reto: %s", error_message(e))
+        return False
+    return any(h in text for h in CHALLENGE_TEXT_HINTS)
+
+
+async def wait_for_human(page: Any, timeout_s: float = 180.0, poll_s: float = 1.0) -> bool:
+    """Espera a que el usuario resuelva el reto en la ventana. True si desaparece a tiempo."""
+    deadline = time.monotonic() + timeout_s
+    log.info("reto antibot en %s: esperando a que el usuario lo resuelva (%.0fs)", page.url, timeout_s)
+    while time.monotonic() < deadline:
+        if page.is_closed():
+            return False
+        if not await challenge_present(page):
+            try:
+                await page.wait_for_load_state("domcontentloaded", timeout=10_000)
+            except Exception:
+                pass
+            return True
+        await asyncio.sleep(poll_s)
+    return False
+
+
+def is_headless(context: Any) -> bool:
+    """Si el contexto se abrió sin ventana (lo anota `launch_context`)."""
+    return getattr(context, "_mcp_headless", True)
+
+
+async def pass_challenge(page: Any, timeout_s: float = 180.0) -> None:
+    """Para módulos: si la página muestra un reto, lo deja en manos del usuario.
+
+    Con ventana (`HEADLESS = False`) espera a que lo resuelva; sin ventana, o si no lo resuelve a
+    tiempo, lanza `CHALLENGE_REQUIRED` y el runtime indica cómo resolverlo con `mcp_maker.login`.
+    """
+    if not await challenge_present(page):
+        return
+    if not is_headless(page.context) and await wait_for_human(page, timeout_s):
+        return
+    raise RuntimeError(f"{CHALLENGE_REQUIRED}: la web pide verificación humana en {page.url}")
+
+
+_FETCH_JS = """async ([url]) => {
+  const r = await fetch(url, {credentials: 'include'});
+  const headers = {};
+  r.headers.forEach((v, k) => { headers[k] = v; });
+  return {url: r.url, status: r.status, headers, body: await r.text()};
+}"""
+
+
+def _origin(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+async def browser_fetch(context: Any, url: str, base_url: str | None = None) -> dict[str, Any]:
+    """GET hecho por la propia página con `fetch` (código fijo, no lo escribe el agente).
+
+    Sale con la huella completa del navegador (user-agent, client hints, TLS) y sus cookies,
+    incluida `cf_clearance`, así que pasa donde `ctx.request` recibe el reto. Usa una pestaña de
+    la misma web (o abre `base_url`, o la URL pedida). Devuelve url, status, headers y body.
+    Lanza `CHALLENGE_REQUIRED` si la respuesta es un reto.
+    """
+    origin = _origin(url)
+    page = next((p for p in context.pages if not p.is_closed() and _origin(p.url) == origin), None)
+    if page is None:
+        page = context.pages[0] if context.pages else await context.new_page()
+        await page.goto(base_url or url, wait_until="domcontentloaded")
+        await pass_challenge(page)
+    result = await page.evaluate(_FETCH_JS, [url])
+    if is_challenge_response(result["status"], result["headers"], result["body"]):
+        raise RuntimeError(f"{CHALLENGE_REQUIRED}: la web pide verificación humana en {url}")
+    return result
+
+
+
 class ProfileLock:
     """Bloqueo exclusivo de un perfil, en `<perfil>.lock` junto a la carpeta del perfil.
 
@@ -217,7 +388,9 @@ async def launch_context(
     """Abre un contexto persistente de Chromium sobre `user_data_dir`, con bloqueo exclusivo.
 
     El bloqueo se libera al cerrar el contexto. `MCP_CHROMIUM_PATH` permite usar un ejecutable
-    de Chromium concreto. `launch_kwargs` se pasan a `launch_persistent_context`.
+    de Chromium concreto y `MCP_BROWSER_CHANNEL` un navegador instalado (`chrome`, `msedge`).
+    Con el modo sigiloso (`MCP_STEALTH`) se quitan las marcas de automatización.
+    `launch_kwargs` se pasan a `launch_persistent_context`.
     """
     user_data_dir = Path(user_data_dir)
     user_data_dir.mkdir(parents=True, exist_ok=True)
@@ -226,6 +399,11 @@ async def launch_context(
     kwargs: dict[str, Any] = dict(launch_kwargs)
     if exe := os.environ.get("MCP_CHROMIUM_PATH"):
         kwargs["executable_path"] = exe
+    elif channel := os.environ.get("MCP_BROWSER_CHANNEL"):
+        kwargs.setdefault("channel", channel)
+    stealth = stealth_enabled()
+    if stealth:
+        kwargs = stealth_launch_kwargs(kwargs)
     try:
         context = await playwright.chromium.launch_persistent_context(
             str(user_data_dir), headless=headless, **kwargs
@@ -234,6 +412,12 @@ async def launch_context(
         lock.release()
         raise RuntimeError(launch_error_message(user_data_dir, e)) from e
     context.on("close", lambda *_: lock.release())
+    context._mcp_headless = headless
+    if stealth and headless:
+        try:
+            await _apply_stealth(context)
+        except Exception as e:
+            log.warning("no se pudo aplicar el modo sigiloso: %s", error_message(e))
     return context
 
 
@@ -343,6 +527,7 @@ def _make_tool(
     get_context: Callable[[ModuleType], Any],
     limiter: RateLimiter,
     login_hint: str,
+    challenge_hint: str = DEFAULT_CHALLENGE_HINT,
 ) -> Callable[..., Any]:
     """Envuelve `fn(ctx, ...)` en `tool(...)`: inyecta el contexto y oculta `ctx` del esquema."""
     hints = typing.get_type_hints(fn)
@@ -367,6 +552,13 @@ def _make_tool(
             log.warning("%s falló: %s", name, msg)
             if msg.startswith(SESSION_EXPIRED):
                 msg += f". Inicia sesión de nuevo con: {login_hint.format(site=site)}"
+            elif msg.startswith(CHALLENGE_REQUIRED):
+                url = getattr(module, "BASE_URL", "")
+                msg += (
+                    ". Pide al usuario que la resuelva a mano con: "
+                    f"{challenge_hint.format(site=site, url=url)} (la verificación queda en su "
+                    "perfil y las siguientes llamadas la reutilizan)"
+                )
             raise ToolError(msg) from e
         log.info("%s ok en %.2fs", name, time.monotonic() - started)
         return result
@@ -387,6 +579,7 @@ def create_server(
     name: str = "mcp-maker",
     instructions: str | None = None,
     login_hint: str = DEFAULT_LOGIN_HINT,
+    challenge_hint: str = DEFAULT_CHALLENGE_HINT,
     pool: Any = None,
 ) -> FastMCP:
     """Crea un servidor FastMCP con las funciones públicas de cada módulo como tools.
@@ -431,7 +624,7 @@ def create_server(
                 openWorldHint=True,
             )
             server.add_tool(
-                _make_tool(fn, module, tname, pool.get, limiter, login_hint),
+                _make_tool(fn, module, tname, pool.get, limiter, login_hint, challenge_hint),
                 name=tname,
                 description=inspect.cleandoc(fn.__doc__ or ""),
                 annotations=annotations,

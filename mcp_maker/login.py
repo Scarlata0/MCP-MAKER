@@ -5,6 +5,9 @@ Uso: python -m mcp_maker.login <site> [url]
 La URL por defecto es LOGIN_URL (o BASE_URL) de sites/<site>.py. Si el módulo aún no existe
 (p. ej. antes de grabar), pasa la URL a mano. El código nunca ve ni guarda contraseñas: la
 sesión queda en las cookies de profiles/<site>/.
+
+También sirve para resolver a mano un captcha o reto antibot (Cloudflare): la verificación
+(`cf_clearance`) queda en el perfil y las tools la reutilizan mientras no caduque.
 """
 
 from __future__ import annotations
@@ -37,14 +40,14 @@ async def login(site: str, url: str | None) -> None:
         context = await launch_context(pw, paths.profile_dir(site), headless=False)
         page = context.pages[0] if context.pages else await context.new_page()
         await page.goto(url)
-        print(f"Inicia sesión en la ventana del navegador ({url}).")
+        print(f"Inicia sesión o resuelve la verificación en la ventana del navegador ({url}).")
         print("Cuando termines, pulsa Enter aquí o cierra el navegador.")
         await wait_for_close_or_line(context)
         try:
             await context.close()
         except Exception:
             pass
-    print(f"Sesión guardada en profiles/{site}/.")
+    print(f"Sesión y verificaciones guardadas en profiles/{site}/.")
 
 
 def main(argv: list[str] | None = None) -> None:

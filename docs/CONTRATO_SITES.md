@@ -31,6 +31,14 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 - Errores: `raise RuntimeError("<funcion>: <motivo>")`, con el código HTTP si aplica. Si la
   respuesta indica sesión caducada (redirección a login, 401/403), el mensaje debe empezar por
   `SESSION_EXPIRED:`.
+- **Antibot (rama `antibot-humano`):** si `ctx.request` recibe el reto (Cloudflare 403 "Just a
+  moment..."), usa `await runtime.browser_fetch(ctx, url, BASE_URL)`, que hace el GET desde la
+  propia página con la huella del navegador. Tras `page.goto(...)`, llama a
+  `await runtime.pass_challenge(page)`: con `HEADLESS = False` espera a que el usuario resuelva el
+  reto; si no, lanza `CHALLENGE_REQUIRED:` y el runtime le indica que lo resuelva con
+  `python -m mcp_maker.login <site> <url>`. Para respuestas de `ctx.request`, comprueba
+  `runtime.is_challenge_response(status, headers, body)` y lanza
+  `RuntimeError("CHALLENGE_REQUIRED: ...")`. Importa con `from mcp_maker import runtime`.
 - Las funciones auxiliares empiezan por `_` (no se exponen).
 
 ## Autenticación y CSRF

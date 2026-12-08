@@ -51,12 +51,13 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
 - [ ] Mejoras pendientes tras el intento con Letterboxd:
   - [ ] Chequeo antibot temprano en la fase 1 (probar 2-3 rutas clave antes de proponer)
   - [ ] Limitar y espaciar las peticiones de prueba del explorador (`fetch_get`)
-  - [ ] Estado `ANTIBOT` uniforme: auxiliar que detecte el reto en los módulos y el doctor lo
-        distinga de `ROTA`
-  - [ ] Modo "verificación a mano": para webs con antibot, el usuario hace `login` y resuelve él
-        la verificación; las tools navegan con el navegador (no `ctx.request`). Requiere precisar
-        la regla 7 ("no eludir de forma automática; el usuario puede resolverlo a mano") si el
-        usuario lo aprueba
+  - [x] Estado `ANTIBOT` uniforme (rama `antibot-humano`): `CHALLENGE_REQUIRED`,
+        `runtime.pass_challenge` y estado `ANTIBOT` en el doctor
+  - [x] Modo "verificación a mano" (rama `antibot-humano`): el usuario resuelve el reto en la
+        ventana o con `login`; `runtime.browser_fetch` y `fetch_get(via_browser=True)` piden
+        desde la página; modo sigiloso (`MCP_STEALTH`, `MCP_BROWSER_CHANNEL`). La regla 7 queda
+        relajada solo en esa rama, que no se fusiona en `main`. Pendiente: probarlo con
+        Letterboxd en el PC del usuario
   - [ ] Avisar al arrancar el explorador si falta Chromium
 
 ## 🏁 Versión 1.0

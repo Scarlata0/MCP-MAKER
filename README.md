@@ -106,8 +106,11 @@ grabación: `python -m mcp_maker.recorder letterboxd https://letterboxd.com`.
 - El servidor solo ejecuta funciones escritas y revisadas; las que modifican datos se marcan
   como destructivas.
 - Mientras explora, el explorador bloquea cualquier petición que pueda modificar datos hasta
-  que tú lo apruebes, y se detiene si aparece un captcha.
-- No está pensado para banca ni pagos, ni para saltarse captchas o protecciones antibot.
+  que tú lo apruebes. Si aparece un captcha, espera a que lo resuelvas tú en la ventana.
+- **Rama `antibot-humano`** (experimental, uso personal): navegador en modo sigiloso y
+  peticiones desde la propia página para evitar los retos antibot; los que aparezcan los
+  resuelves tú (en la ventana o con `python -m mcp_maker.login <site> <url>`).
+- No está pensado para banca ni pagos.
 - Automatizar una web puede ir contra sus términos de uso: úsalo a escala personal y con
   moderación.
 

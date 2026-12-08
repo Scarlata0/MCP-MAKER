@@ -90,12 +90,12 @@ mcp-maker/
 
 ```bash
 pip install -e ".[dev]" && playwright install chromium
-python -m mcp_maker.login <site> [url]      # el usuario inicia sesión a mano en el perfil
+python -m mcp_maker.login <site> [url]      # el usuario inicia sesión o resuelve el reto antibot a mano
 python -m mcp_maker.explorer                # servidor MCP de exploración (lo arranca Claude Code)
 python -m mcp_maker.server                  # servidor MCP principal (stdio)
 python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
 python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
-python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión caducada, 1 rota)
+python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión/antibot, 1 rota)
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
@@ -110,8 +110,9 @@ Claves de API: en `.env` (copiado de `.env.example`), que cargan el servidor, `c
 doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
 
 Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
-de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
-para `profiles/` y `captures/`).
+de Claude Code en la nube: `/opt/pw-browsers/chromium`), `MCP_MAKER_HOME` (otra carpeta raíz
+para `profiles/` y `captures/`) y, en la rama `antibot-humano`, `MCP_STEALTH` (`0` desactiva el
+modo sigiloso) y `MCP_BROWSER_CHANNEL` (`chrome` o `msedge`: usa el navegador instalado).
 
 ## Reglas (no negociables)
 
@@ -126,8 +127,12 @@ para `profiles/` y `captures/`).
 5. Toda función que modifica datos en la web va en `WRITE_TOOLS` y se expone con
    `destructiveHint=True`; las de lectura, con `readOnlyHint=True`.
 6. Rate limiting por web obligatorio (`MIN_INTERVAL_S`).
-7. **No eludir captchas, antibot ni controles de acceso.** Si una web los muestra, se documenta
-   como no compatible.
+7. **(Rama `antibot-humano`, uso personal y pruebas: regla relajada.)** El navegador va en modo
+   sigiloso (sin marcas de automatización) y las peticiones pueden salir desde la propia página
+   (`runtime.browser_fetch`) para no recibir el reto antibot. Los captchas y retos que aparezcan
+   los resuelve **el usuario a mano** (ventana visible o `mcp_maker.login`); el modelo nunca los
+   resuelve ni usa servicios de resolución. Sigue prohibido saltarse logins, muros de pago y
+   otros controles de acceso. Esta rama no se fusiona en `main`.
 8. Fuera de alcance: banca, pagos y webs que manejen dinero.
 9. Las capturas nunca guardan las cabeceras `Cookie`, `Set-Cookie` ni `Authorization`.
 10. **Al explorar:** nunca escribir credenciales (el usuario usa `mcp_maker.login`) ni llamar a
@@ -157,9 +162,12 @@ para `profiles/` y `captures/`).
 - Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
   cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
-- **Cloudflare:** `ctx.request` (y `fetch_get`) suele recibir 403 "Just a moment..." aunque el
-  navegador cargue la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse
-  tras muchas pruebas. Es un control antibot (regla 7): el explorador lo marca con `warning`.
+- **Cloudflare:** `ctx.request` suele recibir 403 "Just a moment..." aunque el navegador cargue
+  la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse tras muchas
+  pruebas. En esta rama: `fetch_get` (por defecto `via_browser=True`) y `runtime.browser_fetch`
+  hacen el GET desde la página; si aun así sale el reto, lo resuelve el usuario. La cookie
+  `cf_clearance` va ligada al user-agent: por eso el modo sigiloso usa el mismo user-agent con
+  ventana y sin ella.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
   esquema de la tool.
 - Explorador: las referencias `eN` salen de `locator.aria_snapshot(mode="ai")` y se usan con el

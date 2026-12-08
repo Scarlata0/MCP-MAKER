@@ -60,8 +60,12 @@ Antes de abrir el navegador:
 1. Elige el id de la web (`SITE`): minúsculas ASCII, p. ej. `letterboxd`. Si ya existe
    `sites/<site>.py`, léelo: se **actualiza**, no se reescribe.
 2. Comprueba que la web es compatible: nada de banca, pagos ni dinero (regla 8). Si el
-   explorador devuelve `warning` de captcha o antibot, **para**: no lo resuelvas ni lo eludas;
-   informa al usuario de que la web no es compatible (regla 7).
+   explorador devuelve `warning` de captcha o antibot (rama `antibot-humano`): con el navegador
+   visible, pide al usuario que lo resuelva en la ventana y llama a `wait_for_human`; con
+   `headless=True`, `close_site` y vuelve a abrir con `headless=False`. Para probar endpoints que
+   den el reto, usa `fetch_get` con `via_browser=True` desde una pestaña de la misma web. En el
+   módulo, usa `runtime.browser_fetch` y `runtime.pass_challenge` (docs/CONTRATO_SITES.md). Nunca
+   resuelvas tú el captcha.
 3. `open_site(site, url)` y recorre la web como un usuario curioso: portada, buscador, fichas,
    listados, filtros, paginación, perfil y secciones de la cuenta. Usa `snapshot` (y
    `screenshot` si el diseño importa) y mira en `new_requests` qué API usa la propia web.
