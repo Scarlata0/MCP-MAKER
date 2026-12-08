@@ -6,6 +6,7 @@ sesión. Límite documentado: ~1 petición/s para clientes no identificados.
 
 from __future__ import annotations
 
+import math
 import re
 
 SITE = "openlibrary"
@@ -42,6 +43,27 @@ SORTS = {"relevance", "new", "old", "rating", "editions", "want_to_read", "alrea
          "currently_reading", "readinglog", "title", "random"}
 PERIODS = {"now", "daily", "weekly", "monthly", "yearly", "forever"}
 
+# Temas tan amplios que casi cualquier obra del género los comparte: en find_similar_books
+# pesan poco y no bastan por sí solos para considerar parecido un libro (se comparan con _norm).
+GENERIC_SUBJECTS = {
+    "science fiction", "american science fiction", "english science fiction",
+    "fiction science fiction general", "fiction science fiction", "science fiction american",
+    "hugo award winner", "nebula award winner", "award winners", "fantasy",
+    "fiction fantasy general", "fantasy fiction", "classics", "classic literature",
+    "adventure stories", "adventure fiction", "novels", "fiction general", "literary fiction",
+    "young adult fiction", "fiction action adventure", "fiction thrillers general",
+    "speculative fiction", "popular literature", "english fiction", "american fiction",
+}
+GENERIC_WEIGHT = 0.25
+# Qué significa cada valor de ebook_access, para que el agente no confunda gratis con dominio
+# público ni préstamo con lectura libre.
+ACCESS_LABELS = {
+    "public": "lectura libre sin cuenta (dominio público o licencia abierta)",
+    "borrowable": "préstamo digital gratis con cuenta de Open Library",
+    "printdisabled": "solo para personas con discapacidad lectora",
+    "no_ebook": "sin ebook en Open Library",
+}
+
 
 async def search_books(
     ctx,
@@ -54,8 +76,9 @@ async def search_books(
 ) -> dict:
     """Busca libros (obras) por texto, con filtro opcional de autor e idioma (código de 3 letras:
     spa, eng, fre...). sort: relevance, new, old, rating, editions, want_to_read, already_read,
-    title o random. Devuelve el total y, por obra: work_id, título, autores, año, ediciones,
-    valoración, lectores, portada, algunos ISBN y url."""
+    title o random. Es el punto de partida para obtener el work_id que piden las demás tools.
+    Devuelve el total y, por obra: work_id, título, autores, año, ediciones, valoración,
+    lectores, acceso al ebook, portada, algunos ISBN y url."""
     if len(query.strip()) < 3 and not author.strip():
         raise RuntimeError("search_books: la búsqueda necesita al menos 3 caracteres")
     params = {"q": query, "fields": SEARCH_FIELDS, "limit": _clamp(limit, 1, 100),
@@ -76,7 +99,8 @@ async def search_books(
 async def get_book(ctx, work_id: str) -> dict:
     """Ficha de una obra por su work_id (p. ej. OL893414W): título, autores, descripción, temas,
     primera publicación, portada, valoraciones (media, total y reparto 1-5 estrellas) y lectores
-    (quieren leer, leyendo, leído)."""
+    (quieren leer, leyendo, leído).
+    El work_id sale de search_books (u otra búsqueda): no lo escribas de memoria."""
     wid = _norm_id(work_id, "W", "get_book")
     work = await _get(ctx, f"/works/{wid}.json", "get_book")
     fields = ("key,author_name,author_key,first_publish_year,edition_count,language,"
@@ -118,7 +142,8 @@ async def get_book(ctx, work_id: str) -> dict:
 
 async def get_editions(ctx, work_id: str, limit: int = 10, offset: int = 0) -> dict:
     """Ediciones de una obra (work_id, p. ej. OL893414W), paginadas con limit/offset. Devuelve el
-    total y, por edición: edition_id, título, editorial, fecha, idiomas, páginas, ISBN-10/13 y url."""
+    total y, por edición: edition_id, título, editorial, fecha, idiomas, páginas, ISBN-10/13 y url.
+    El work_id sale de search_books (u otra búsqueda): no lo escribas de memoria."""
     wid = _norm_id(work_id, "W", "get_editions")
     data = await _get(ctx, f"/works/{wid}/editions.json", "get_editions",
                       {"limit": _clamp(limit, 1, 100), "offset": max(0, offset)})
@@ -170,7 +195,8 @@ async def search_authors(ctx, query: str, limit: int = 10) -> list[dict]:
 
 async def get_author(ctx, author_id: str, works_limit: int = 10, works_offset: int = 0) -> dict:
     """Ficha de un autor por su author_id (p. ej. OL79034A): nombre, fechas, biografía, enlaces y
-    sus obras paginadas (works_limit/works_offset) con work_id y título."""
+    sus obras paginadas (works_limit/works_offset) con work_id y título.
+    El author_id sale de search_authors: no lo escribas de memoria."""
     aid = _norm_id(author_id, "A", "get_author")
     a = await _get(ctx, f"/authors/{aid}.json", "get_author")
     w = await _get(ctx, f"/authors/{aid}/works.json", "get_author",
@@ -255,7 +281,8 @@ async def advanced_search(
     personaje, época (time_period, p. ej. "20th century"), idioma (spa, eng...: obras con alguna
     edición en ese idioma; el título puede venir en el original), rango de años de
     primera publicación, mínimo de valoraciones (min_ratings), nota mínima 0-5 (min_rating),
-    ebook (any, borrowable o public = gratis) y orden (relevance, rating, new, old, editions,
+    ebook (any; borrowable = préstamo gratis con cuenta o lectura libre; public = lectura libre
+    sin cuenta) y orden (relevance, rating, new, old, editions,
     want_to_read, already_read...). Devuelve el total y las obras como search_books."""
     clauses = _filters("advanced_search", query, subject, author, language, ebook,
                        publisher=publisher, place=place, person=person, time=time_period)
@@ -293,18 +320,26 @@ async def find_similar_books(
     min_ratings: int = 20,
 ) -> dict:
     """Libros parecidos a una obra (work_id): cruza sus temas, lugares y personajes con el resto
-    del catálogo y ordena por afinidad y valoración. min_ratings descarta obras poco valoradas.
-    Devuelve la obra de origen, los temas usados y, por libro, los temas en común y una
-    puntuación de afinidad."""
+    del catálogo. Los temas concretos (desiertos, ecología, mesías...) pesan más que los
+    genéricos (ciencia ficción, premio Hugo...), y un tema común a pocas obras pesa más que uno
+    que comparten casi todas. min_ratings descarta obras poco valoradas. Devuelve la obra de
+    origen, los temas usados, los genéricos de bajo peso y, por libro, los temas en común, una
+    puntuación de afinidad y el acceso al ebook.
+    El work_id sale de search_books (u otra búsqueda): no lo escribas de memoria."""
     wid = _norm_id(work_id, "W", "find_similar_books")
     work = await _get(ctx, f"/works/{wid}.json", "find_similar_books")
-    subjects = _clean_subjects(work.get("subjects", []))[:8]
+    cleaned = _clean_subjects(work.get("subjects", []))
+    specific = [v for v in cleaned if not _is_generic(v)][:10]
+    generic = [v for v in cleaned if _is_generic(v)][:3]
     places = _clean_subjects(work.get("subject_places", []))[:4]
     people = _clean_subjects(work.get("subject_people", []))[:4]
-    if not (subjects or places or people):
+    if not (specific or generic or places or people):
         raise RuntimeError("find_similar_books: la obra no tiene temas para comparar")
+    # Los genéricos solo entran en la búsqueda si no hay bastantes temas concretos: si no,
+    # los 100 resultados serían "la ciencia ficción mejor valorada" y no libros parecidos.
+    query_subjects = specific if len(specific) >= 2 else specific + generic
     groups = []
-    for field, vals in (("subject", subjects), ("place", places), ("person", people)):
+    for field, vals in (("subject", query_subjects), ("place", places), ("person", people)):
         if vals:
             groups.append(f"{field}:(" + " OR ".join(_quote(v) for v in vals) + ")")
     q = "(" + " OR ".join(groups) + f") AND -key:{_quote('/works/' + wid)}"
@@ -316,18 +351,26 @@ async def find_similar_books(
     title = (work.get("title") or "").strip().lower()
     own_authors = {a.get("author", {}).get("key", "").rsplit("/", 1)[-1]
                    for a in work.get("authors", [])}
-    wanted = {_norm(v): v for v in subjects + places + people}
-    weights = {**{_norm(v): 1.0 for v in subjects}, **{_norm(v): 1.5 for v in places + people}}
-    scored = []
+    wanted = {_norm(v): v for v in generic + specific + places + people}
+    base = {**{_norm(v): GENERIC_WEIGHT for v in generic}, **{_norm(v): 1.0 for v in specific},
+            **{_norm(v): 1.5 for v in places + people}}
+    candidates = []
     for d in data.get("docs", []):
         if (d.get("title") or "").strip().lower() == title:
             continue   # otras ediciones u ómnibus de la misma obra
         if exclude_same_author and own_authors & set(d.get("author_key", [])):
             continue
         tags = {_norm(t) for t in d.get("subject", []) + d.get("place", []) + d.get("person", [])}
-        shared_keys = [t for t in wanted if t in tags]
-        if not shared_keys:
-            continue
+        candidates.append((d, [t for t in wanted if t in tags]))
+    # Rareza de cada tema entre los candidatos: compartir un tema raro dice más que uno común.
+    n = max(1, len(candidates))
+    df = {t: sum(1 for _, keys in candidates if t in keys) for t in wanted}
+    weights = {t: base[t] * math.log(1 + n / df[t]) for t in wanted if df[t]}
+    concrete = {_norm(v) for v in specific + places + people}
+    scored = []
+    for d, shared_keys in candidates:
+        if not shared_keys or (concrete and not concrete & set(shared_keys)):
+            continue   # sin ningún tema concreto en común no es "parecido", solo del mismo género
         shared = [wanted[t] for t in shared_keys]
         score = sum(weights[t] for t in shared_keys) + (d.get("ratings_average") or 0) / 5
         item = _doc(d)
@@ -336,7 +379,8 @@ async def find_similar_books(
         scored.append(item)
     scored.sort(key=lambda x: x["similarity"], reverse=True)
     return {"source": {"work_id": wid, "title": work.get("title")},
-            "matched_on": list(wanted.values()),
+            "matched_on": specific + places + people,
+            "generic_low_weight": generic,
             "results": scored[: _clamp(limit, 1, 50)]}
 
 
@@ -401,7 +445,8 @@ async def subject_overview(ctx, subject: str, year_from: int = 0, year_to: int =
 async def compare_books(ctx, work_ids: list[str]) -> dict:
     """Compara de 2 a 5 obras (work_ids) lado a lado: nota media y reparto de estrellas, número
     de valoraciones, lectores, ediciones, año e idiomas, con el ganador de cada métrica y los
-    temas que comparten."""
+    temas que comparten.
+    El work_id sale de search_books (u otra búsqueda): no lo escribas de memoria."""
     ids = list(dict.fromkeys(_norm_id(w, "W", "compare_books") for w in work_ids))
     if not 2 <= len(ids) <= 5:
         raise RuntimeError("compare_books: indica entre 2 y 5 work_ids distintos")
@@ -461,29 +506,42 @@ async def find_free_ebooks(
     limit: int = 10,
     page: int = 1,
 ) -> dict:
-    """Libros de dominio público que se pueden leer gratis ya en el Internet Archive, filtrando
-    por texto, tema, autor o idioma (spa, eng...). Devuelve el total y, por libro, los datos de
-    search_books más read_url (enlace directo para leerlo)."""
+    """Libros de lectura libre en el Internet Archive (sin préstamo ni cuenta), filtrando por
+    texto (todas las palabras deben aparecer), tema, autor o idioma (spa, eng...). Lectura libre
+    no significa siempre dominio público: también hay obras con licencia abierta (Creative
+    Commons) que su autor permite leer gratis; dilo así al usuario. Si texto y tema juntos no
+    dan nada, repite sin el tema y lo indica en note. Devuelve el total y, por libro, los datos
+    de search_books más read_url (enlace directo para leerlo)."""
     clauses = _filters("find_free_ebooks", query, subject, author, language, "public")
     if len(clauses) < 2:
         raise RuntimeError("find_free_ebooks: indica query, subject, author o language")
     fields = SEARCH_FIELDS + ",ia,lending_identifier_s"
-    data = await _get(ctx, "/search.json", "find_free_ebooks",
-                      {"q": " AND ".join(clauses), "fields": fields,
-                       "limit": _clamp(limit, 1, 100), "page": max(1, page)})
+    params = {"q": " AND ".join(clauses), "fields": fields,
+              "limit": _clamp(limit, 1, 100), "page": max(1, page)}
+    data = await _get(ctx, "/search.json", "find_free_ebooks", params)
+    note = None
+    if not data.get("numFound") and query.strip() and subject.strip():
+        clauses = _filters("find_free_ebooks", query, "", author, language, "public")
+        params["q"] = " AND ".join(clauses)
+        data = await _get(ctx, "/search.json", "find_free_ebooks", params)
+        note = f"sin resultados con el tema {subject!r}; se muestran sin filtrar por tema"
     results = []
     for d in data.get("docs", []):
         item = _doc(d)
         ia = d.get("lending_identifier_s") or (d.get("ia") or [None])[0]
         item["read_url"] = f"https://archive.org/details/{ia}" if ia else item["url"]
         results.append(item)
-    return {"total": data.get("numFound", 0), "page": max(1, page), "results": results}
+    out = {"total": data.get("numFound", 0), "page": max(1, page), "results": results}
+    if note:
+        out["note"] = note
+    return out
 
 
 async def author_timeline(ctx, author_id: str, limit: int = 50, min_editions: int = 1) -> dict:
     """Bibliografía de un autor (author_id, p. ej. OL79034A) en orden cronológico, sin títulos
     duplicados, con año, ediciones, nota y lectores de cada obra. min_editions oculta obras
-    menores (traducciones sueltas, recopilatorios). Las obras sin año van al final."""
+    menores (traducciones sueltas, recopilatorios). Las obras sin año van al final.
+    El author_id sale de search_authors: no lo escribas de memoria."""
     aid = _norm_id(author_id, "A", "author_timeline")
     fields = SEARCH_FIELDS + ",first_sentence"
     docs, page = [], 1
@@ -555,6 +613,24 @@ def _norm(text: str) -> str:
     return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
 
+def _is_generic(subject: str) -> bool:
+    return _norm(subject) in GENERIC_SUBJECTS
+
+
+def _text_clause(query: str) -> str:
+    """Texto libre con todas las palabras obligatorias ("space viking" → space AND viking).
+
+    Sin esto la API devuelve obras con cualquiera de las palabras (Shakespeare para "space
+    viking"). Si la consulta ya trae sintaxis de búsqueda (comillas, campo:, AND/OR/NOT,
+    paréntesis), se respeta tal cual.
+    """
+    q = query.strip()
+    if re.search(r'[":()]|\b(AND|OR|NOT)\b', q):
+        return f"({q})"
+    words = re.findall(r"[\w']+", q)
+    return "(" + " AND ".join(words) + ")" if words else f"({q})"
+
+
 def _quote(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -563,7 +639,7 @@ def _filters(fn: str, query: str, subject: str, author: str, language: str, eboo
              **extra: str) -> list[str]:
     clauses = []
     if query.strip():
-        clauses.append("(" + query.strip() + ")")
+        clauses.append(_text_clause(query))
     for field, value in (("subject", subject), ("author_name", author), *extra.items()):
         if value.strip():
             clauses.append(f"{field}:{_quote(value.strip())}")
@@ -610,6 +686,7 @@ def _doc(d: dict) -> dict:
         "already_read": d.get("already_read_count"),
         "isbn": [i for i in d.get("isbn", []) if len(i) == 13][:3],
         "ebook_access": d.get("ebook_access"),
+        "access": ACCESS_LABELS.get(d.get("ebook_access") or "no_ebook"),
         "cover": COVER_URL.format(d["cover_i"]) if d.get("cover_i") else None,
         "url": f"{BASE_URL}/works/{wid}",
     }
