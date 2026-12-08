@@ -3,8 +3,13 @@
 Instrucciones para Claude Code. Se usan desde los comandos `/new-site`, `/add-tool` y
 `/fix-site`, o cuando el usuario pide "crea/actualiza las tools de `<web>`".
 
-**Principio:** el usuario no programa ni graba. Claude Code investiga la web por sí mismo con el
-explorador, **propone** qué tools crear, las construye y las verifica. El trabajo del usuario es
+**Principio:** el usuario no programa ni graba. Claude Code investiga la web por sí mismo,
+**propone** qué tools crear, las construye y las verifica.
+
+**API primero:** si la web tiene una API oficial, pública y gratuita, todo se hace con la API
+(como el conector de Last.fm): es más rápida, más estable y no le afectan los cambios de diseño
+ni los controles antibot. El explorador (navegador) es para las webs sin API o para lo que la API
+no cubra. El trabajo del usuario es
 revisar la propuesta y pedir cambios o tools nuevas, siempre en el chat. Solo hay dos cosas que
 hace él con sus manos: iniciar sesión y aprobar las escrituras.
 
@@ -21,7 +26,36 @@ hace él con sus manos: iniciar sesión y aprobar las escrituras.
 - Un perfil solo admite un proceso: **`close_site` antes de `call`, `doctor` o `login`**, y
   `open_site` de nuevo después si hace falta seguir explorando.
 
-## Fase 1: reconocimiento
+## Fase 0: ¿tiene API pública y gratuita?
+
+Antes de abrir el navegador:
+1. Busca la documentación oficial de su API: búsqueda web ("<web> API documentation"), enlaces
+   "API", "Developers" o "Desarrolladores" del pie de página, rutas como `/developers` o
+   `/api`. Las APIs internas no documentadas que usa la propia web **no cuentan**: esas se
+   descubren con el explorador.
+2. Cuenta como API válida si es **oficial**, **gratuita** para uso personal (un plan gratis con
+   límites razonables vale), sus **términos permiten** este uso y cubre lo que interesa de la
+   web. Lee sus límites de peticiones para fijar `MIN_INTERVAL_S`.
+3. **Claves:** si la API exige clave gratuita, explica al usuario cómo conseguirla (enlace y
+   pasos) y pídele que la añada él a `.env` como `NOMBRE_API_KEY=...` (ver `.env.example`).
+   **Nunca** le pidas que la pegue en el chat ni intentes leer `.env`. Si exige OAuth por
+   usuario (p. ej. para escrituras en su cuenta), esa parte queda fuera de momento: ofrécela por
+   el navegador o déjala fuera, y dilo.
+4. Si existe un conector MCP conocido para esa web, menciónalo en una línea como información,
+   pero sigue con el módulo propio.
+5. Informa al usuario de lo encontrado en dos o tres líneas:
+   - **Hay API:** el catálogo (fase 2) se basa en sus endpoints y el módulo usa
+     `BROWSER = False` y `LOGIN_URL = None` (referencia: `sites/_template_api.py`). Investiga
+     con la documentación y peticiones de prueba: para APIs sin clave, con peticiones directas;
+     para las que tienen clave, escribe la función y pruébala con `mcp_maker.call`, que carga
+     `.env` sin que tú veas la clave. Salta la fase 1 y el explorador salvo para lo que la API
+     no cubra.
+   - **Cubre solo una parte:** lo que haya en la API, por la API; el resto, con el explorador.
+     El módulo necesita entonces `BROWSER = True` (las llamadas a la API funcionan igual con
+     `ctx.request`).
+   - **No hay API:** continúa con la fase 1.
+
+## Fase 1: reconocimiento (webs sin API)
 
 1. Elige el id de la web (`SITE`): minúsculas ASCII, p. ej. `letterboxd`. Si ya existe
    `sites/<site>.py`, léelo: se **actualiza**, no se reescribe.
@@ -39,9 +73,9 @@ hace él con sus manos: iniciar sesión y aprobar las escrituras.
 
 Presenta un catálogo en una tabla, ordenado por utilidad para un agente:
 
-| Tool | Tipo | Parámetros | Devuelve | Cómo (endpoint o página) |
+| Tool | Tipo | Parámetros | Devuelve | Cómo (API oficial, endpoint interno o página) |
 |---|---|---|---|---|
-| `search_films` | lectura | `query: str, limit: int = 10` | id, título, año, url | `GET /api/search?q=` (JSON) |
+| `search_films` | lectura | `query: str, limit: int = 10` | id, título, año, url | API oficial `GET /search.json?q=` |
 | `add_to_watchlist` | **escritura** | `film_id: str` | confirmación | `POST /film/<id>/watchlist` |
 
 Criterios:
@@ -57,7 +91,11 @@ petición).
 
 ## Fase 3: investigación de cada tool
 
-Para cada tool aprobada:
+Con API oficial: comprueba en la documentación y con peticiones de prueba los parámetros, la
+paginación, los errores y los campos útiles de cada endpoint; los pasos de abajo con el
+explorador solo hacen falta para lo que la API no cubre.
+
+Para cada tool aprobada (sin API):
 1. `set_task("<nombre_de_la_tool>")`.
 2. Hazla en el navegador **al menos dos veces con valores distintos** (dos búsquedas, dos
    fichas) para distinguir parámetros variables de fijos.

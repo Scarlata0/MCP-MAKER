@@ -27,6 +27,15 @@ sesiones, sin intermediarios.
 
 ## Componentes
 
+### 0. API primero
+- Si la web tiene una API oficial, pública y gratuita, el módulo se hace con ella y declara
+  `BROWSER = False`: el runtime le da un `ApiContext` (solo `ctx.request`, un cliente HTTP de
+  Playwright) sin abrir Chromium ni bloquear perfiles. Así funciona también el conector de
+  Last.fm, aunque en remoto.
+- Claves de API en `.env` (en `.gitignore`), que cargan el servidor, `call` y el doctor.
+- Si la API cubre solo una parte, el módulo usa `BROWSER = True` y llama a la API con el mismo
+  `ctx.request` del navegador.
+
 ### 1. Explorador (`mcp_maker/explorer.py`)
 - Servidor MCP (stdio) que Claude Code usa mientras genera; está en `.mcp.json`.
 - Abre `profiles/<site>` con `launch_context` (bloqueo de perfil, `service_workers="block"`).
@@ -93,6 +102,7 @@ sesiones, sin intermediarios.
 
 | Decisión | Motivo |
 |---|---|
+| API oficial antes que la web | Rápida, estable, sin cambios de diseño ni antibot, y con permiso explícito de la web |
 | Un servidor MCP con plugins por web | Añadir una web es añadir un archivo; se registra en el cliente una sola vez |
 | Funciones fijas, no scripts arbitrarios | Bowmark ejecuta JS del agente en *su* sandbox; en local equivaldría a ejecutar código de un LLM con la sesión del usuario |
 | `context.request` en vez de `httpx` | Hereda cookies, user-agent y huella del navegador: menos bloqueos y sin extraer cookies |

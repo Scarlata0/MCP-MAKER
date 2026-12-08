@@ -74,6 +74,7 @@ def build_server():
 
 def main() -> None:
     configure_logging()
+    paths.load_env()
     build_server().run("stdio")
 
 

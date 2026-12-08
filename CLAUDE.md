@@ -1,9 +1,11 @@
 # MCP-MAKER
 
 Herramienta **local** que convierte webs en APIs para agentes vía MCP, sin servicios de terceros.
-Es una alternativa casera a Bowmark AI: **Claude Code investiga la web por sí mismo** con un
-navegador (el explorador), propone qué tools crear, genera un módulo Python por web y un único
-servidor MCP local expone esas funciones como tools. El usuario solo revisa la propuesta, pide
+Es una alternativa casera a Bowmark AI: **Claude Code investiga la web por sí mismo**, propone
+qué tools crear, genera un módulo Python por web y un único
+servidor MCP local expone esas funciones como tools. **API primero:** si la web tiene API
+oficial, pública y gratuita, el módulo usa la API; si no, Claude Code la investiga con un
+navegador (el explorador). El usuario solo revisa la propuesta, pide
 cambios o tools nuevas, inicia sesión y aprueba las escrituras. Las sesiones (cookies) viven
 solo en el PC del usuario.
 
@@ -17,6 +19,10 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
 
+0. **API primero**: si la web tiene API oficial, pública y gratuita, el módulo se construye sobre
+   ella con `BROWSER = False` (sin Chromium ni perfil; plantilla `sites/_template_api.py`). Las
+   claves de API las escribe el usuario en `.env`. Solo para webs sin API (o lo que la API no
+   cubra) se usa el explorador.
 1. **Explorador** (`mcp_maker/explorer.py`, servidor MCP `mcp-maker-explorer` en `.mcp.json`):
    Claude Code abre la web con el perfil persistente (`profiles/<site>/`), navega, hace clic,
    lee la página y estudia las peticiones de red. El tráfico se guarda saneado en
@@ -64,7 +70,8 @@ mcp-maker/
 │   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
 │   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
-├── sites/                  ← un módulo por web; _template.py es la referencia
+├── sites/                  ← un módulo por web; _template.py (navegador) y _template_api.py (API)
+├── .env.example            ← modelo de .env para claves de API (.env nunca se sube ni se lee)
 ├── tests/
 ├── captures/               ← (ignorado por git) tráfico grabado
 ├── profiles/               ← (ignorado por git) perfiles de Chromium con las sesiones
@@ -98,6 +105,9 @@ Previstos: `python -m mcp_maker.server --http` con token (Fase 4, servidor en un
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
 `python` de `.mcp.json` sea el del proyecto.
+
+Claves de API: en `.env` (copiado de `.env.example`), que cargan el servidor, `call` y el
+doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
 
 Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
 de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz

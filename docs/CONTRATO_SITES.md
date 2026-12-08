@@ -1,7 +1,8 @@
 # Contrato de los módulos de web
 
 Cada web es un archivo `sites/<site>.py`. Los archivos que empiezan por `_` no se cargan.
-Referencia ejecutable: [`sites/_template.py`](../sites/_template.py).
+Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con navegador) y
+[`sites/_template_api.py`](../sites/_template_api.py) (web con API pública, sin navegador).
 
 ## Constantes del módulo
 
@@ -13,11 +14,13 @@ Referencia ejecutable: [`sites/_template.py`](../sites/_template.py).
 | `WRITE_TOOLS` | `set[str]` | sí | Funciones que modifican datos (puede ser vacío) |
 | `MIN_INTERVAL_S` | `float` | sí | Pausa mínima entre peticiones a esta web (≥ 0.5 recomendado) |
 | `HEADLESS` | `bool` | no (def. `True`) | `False` si la web bloquea el modo headless |
+| `BROWSER` | `bool` | no (def. `True`) | `False` para módulos que solo usan una API: sin Chromium ni perfil; exige `LOGIN_URL = None` |
 | `SMOKE_TESTS` | `dict[str, dict]` | sí | Función de lectura → kwargs de ejemplo para `doctor` |
 
 ## Funciones públicas (= tools)
 
-- `async def nombre(ctx: BrowserContext, ...) -> dict | list[dict] | str`
+- `async def nombre(ctx: BrowserContext, ...) -> dict | list[dict] | str`. Con `BROWSER = False`,
+  `ctx` solo tiene `ctx.request` (cliente HTTP de Playwright); el resto del código es igual.
 - `ctx` es siempre el primer parámetro; el runtime lo inyecta y no aparece en el esquema.
 - Nombre en `snake_case` ASCII inglés; `SITE + "__" + nombre` ≤ 64 caracteres.
 - Todos los demás parámetros con type hints y, si procede, valor por defecto.
@@ -31,6 +34,10 @@ Referencia ejecutable: [`sites/_template.py`](../sites/_template.py).
 - Las funciones auxiliares empiezan por `_` (no se exponen).
 
 ## Autenticación y CSRF
+
+- **Claves de API:** el usuario las escribe en `.env` (en `.gitignore`; ver `.env.example`) y el
+  módulo las lee con `os.environ.get("<WEB>_API_KEY")` **en cada llamada**, con un error claro
+  si faltan. El servidor, `call` y el doctor cargan `.env` al arrancar. Nunca en el código.
 
 - Nunca hardcodear tokens, cookies ni IDs de sesión copiados de las capturas.
 - Si la web exige token CSRF, obtenerlo en tiempo de ejecución con un auxiliar (`_csrf_token`):
