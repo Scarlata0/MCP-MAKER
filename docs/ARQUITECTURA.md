@@ -97,6 +97,15 @@ edita `python -m mcp_maker.tools` y decide:
   duración y nombres de los argumentos, nunca sus valores). `python -m mcp_maker.tools log`.
 
 `call` y el doctor aplican los ajustes pero no las desactivaciones: verifican el módulo entero.
+
+### Análisis estático y errores con categoría
+- `mcp_maker/lint.py` analiza cada módulo con `ast` sin ejecutarlo; `server.load_sites` lo
+  aplica, así que lo usan el servidor, `call`, el doctor y `tools`. Con errores (código
+  dinámico, escrituras no declaradas), el módulo no se carga.
+- Los mensajes de error con prefijo (`SESSION_EXPIRED:`, `ANTIBOT:`, `RATE_LIMITED:`,
+  `NOT_FOUND:`, `INVALID_INPUT:`) reciben una pista para el agente y se registran con su
+  categoría; `runtime.check_http` los genera a partir del código HTTP y detecta los retos
+  antibot (nunca los resuelve: regla 7).
 Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores por defecto.
 
 ### 4. Login (`mcp_maker/login.py`)

@@ -29,6 +29,7 @@ from types import ModuleType
 from typing import Any
 
 from mcp_maker import config, paths
+from mcp_maker.lint import lint_module
 from mcp_maker.runtime import PERMISSIONS, merge_settings, public_functions
 
 WRITES_KEY = "writes"
@@ -160,6 +161,9 @@ def cmd_review(cfg: config.Config, site: str) -> str:
     fp = config.fingerprint(module)
     if fp is None:
         raise UsageError(f"no se encuentra el archivo de sites/{site}.py")
+    report = lint_module(module)
+    for w in report.warnings:
+        print(f"aviso: {w}")
     _require_console(f"Aprobar el código actual de sites/{site}.py (huella {fp}). Revísalo antes "
                      f"(git diff / git log -p sites/{site}.py)")
     cfg.edit(site).reviewed = fp

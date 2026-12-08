@@ -14,7 +14,9 @@ Qué hace:
 - Aplica una `ToolPolicy`: qué tools se exponen, su permiso (`off` / `ask` / `auto`; `ask` pide
   confirmación al usuario con la *elicitation* de MCP), los ajustes de cada web (`ctx.settings`) y
   el registro de auditoría. La política por defecto lo expone todo sin preguntar.
-- Convierte las excepciones en errores de tool legibles. Los logs van a stderr, nunca a stdout.
+- Convierte las excepciones en errores de tool legibles, con una pista según su categoría
+  (`SESSION_EXPIRED:`, `ANTIBOT:`, `RATE_LIMITED:`, `NOT_FOUND:`, `INVALID_INPUT:`). Los logs van
+  a stderr, nunca a stdout.
 """
 
 from __future__ import annotations
@@ -46,7 +48,36 @@ TOOL_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 FUNC_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 SESSION_EXPIRED = "SESSION_EXPIRED"
+ANTIBOT = "ANTIBOT"
+RATE_LIMITED = "RATE_LIMITED"
+NOT_FOUND = "NOT_FOUND"
+INVALID_INPUT = "INVALID_INPUT"
 DEFAULT_LOGIN_HINT = "python -m mcp_maker.login {site}"
+# Prefijo del mensaje de error → pista para el agente. SESSION_EXPIRED añade además el login.
+ERROR_HINTS = {
+    SESSION_EXPIRED: "Inicia sesión de nuevo con: {login}",
+    ANTIBOT: ("La web pide una verificación humana (control antibot). MCP-MAKER no la elude: no "
+              "reintentes y avisa al usuario"),
+    RATE_LIMITED: "La web limita el ritmo de peticiones: espera unos minutos antes de reintentar",
+    NOT_FOUND: "No existe: no reintentes con los mismos argumentos",
+    INVALID_INPUT: "Argumentos no válidos: corrígelos antes de reintentar",
+}
+
+# Marcas de captchas y retos antibot. Solo sirven para DETECTARLOS y parar (regla 7), nunca
+# para resolverlos. Las usan el explorador, los módulos (`check_http`) y el doctor.
+CHALLENGE_URL_HINTS = (
+    "recaptcha", "hcaptcha", "challenges.cloudflare.com", "turnstile", "arkoselabs", "funcaptcha",
+    "captcha-delivery", "px-captcha", "perimeterx", "geo.captcha",
+)
+CHALLENGE_TEXT_HINTS = (
+    "verify you are human", "are you a robot", "unusual traffic", "just a moment...",
+    "just a moment…", "performing security verification", "checking your browser",
+    "verifica que eres humano", "no soy un robot", "comprobando tu navegador", "captcha",
+    "un momento…", "verificación de seguridad en curso",
+)
+# Marcas en el HTML de las páginas de reto, independientes del idioma. `_cf_chl_opt` solo
+# aparece en el reto de Cloudflare, no en el script pasivo (`jsd/oneshot`) de las páginas normales.
+CHALLENGE_HTML_HINTS = ("window._cf_chl_opt", "/orchestrate/chl_page/")
 PERMISSIONS = ("off", "ask", "auto")
 SETTING_TYPES = (str, int, float, bool)
 MCP_CTX_PARAM = "mcp_request_ctx"  # parámetro oculto por el que FastMCP inyecta su Context (confirmaciones)
@@ -62,6 +93,7 @@ _CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
     ("BROWSER", (bool,), False),
     ("SMOKE_TESTS", (dict,), True),
     ("SETTINGS", (dict,), False),
+    ("READ_POST_TOOLS", (set, frozenset), False),
 ]
 
 
@@ -85,6 +117,49 @@ def error_message(exc: BaseException) -> str:
     """
     msg = str(exc).split("Call log:", 1)[0].strip()
     return msg or type(exc).__name__
+
+
+def error_category(message: str) -> str | None:
+    """Categoría de un mensaje de error según su prefijo (`ANTIBOT: ...` → `ANTIBOT`), o None."""
+    head = message.split(":", 1)[0].strip()
+    return head if head in ERROR_HINTS else None
+
+
+def is_challenge_response(status: int, headers: dict[str, str] | None = None, body: str = "") -> bool:
+    """True si una respuesta HTTP es un reto antibot (Cloudflare u otros). Solo detecta."""
+    low = {k.lower(): v for k, v in (headers or {}).items()}
+    if low.get("cf-mitigated", "").lower() == "challenge":
+        return True
+    if status in (403, 429, 503):
+        text = (body or "")[:20_000]
+        if any(h in text for h in CHALLENGE_HTML_HINTS):
+            return True
+        if any(h in text.lower() for h in ("just a moment", "captcha", "verify you are human")):
+            return True
+    return False
+
+
+def check_http(fn: str, status: int, *, headers: dict[str, str] | None = None, body: str = "",
+               session: bool = True) -> None:
+    """Lanza el RuntimeError con la categoría adecuada si `status` es un error; si no, nada.
+
+    - Reto antibot → `ANTIBOT:` (se comprueba primero: suele llegar como 403 o 503).
+    - 401/403 → `SESSION_EXPIRED:` si la web usa la sesión del navegador (`session=True`); en
+      módulos de API (`session=False`) es una clave rechazada y queda sin categoría.
+    - 404 → `NOT_FOUND:`; 429 → `RATE_LIMITED:`; 400/422 → `INVALID_INPUT:`; resto ≥ 400 sin
+      categoría.
+    """
+    if is_challenge_response(status, headers, body):
+        raise RuntimeError(f"{ANTIBOT}: {fn}: la web muestra un reto antibot (HTTP {status})")
+    if status < 400:
+        return
+    if status in (401, 403):
+        if session:
+            raise RuntimeError(f"{SESSION_EXPIRED}: {fn}: HTTP {status}")
+        raise RuntimeError(f"{fn}: acceso denegado (HTTP {status}); revisa la clave de la API")
+    category = {404: NOT_FOUND, 429: RATE_LIMITED, 400: INVALID_INPUT, 422: INVALID_INPUT}.get(status)
+    prefix = f"{category}: " if category else ""
+    raise RuntimeError(f"{prefix}{fn}: HTTP {status}")
 
 
 # --------------------------------------------------------------------------- validación
@@ -160,6 +235,11 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
     for w in module.WRITE_TOOLS:
         if w not in funcs:
             errors.append(f"WRITE_TOOLS menciona {w!r}, que no es una función pública")
+    for r in getattr(module, "READ_POST_TOOLS", set()):
+        if r not in funcs:
+            errors.append(f"READ_POST_TOOLS menciona {r!r}, que no es una función pública")
+        elif r in module.WRITE_TOOLS:
+            errors.append(f"{r!r} no puede estar en WRITE_TOOLS y en READ_POST_TOOLS a la vez")
     for key, value in getattr(module, "SETTINGS", {}).items():
         if not isinstance(key, str) or not FUNC_NAME_RE.match(key):
             errors.append(f"SETTINGS: la clave {key!r} debe ser snake_case ASCII")
@@ -570,10 +650,10 @@ def _make_tool(
         except Exception as e:
             msg = error_message(e)
             log.warning("%s falló: %s", name, msg)
-            expired = msg.startswith(SESSION_EXPIRED)
-            if expired:
-                msg += f". Inicia sesión de nuevo con: {login_hint.format(site=site)}"
-            audit("session_expired" if expired else "error", started, kwargs)
+            category = error_category(msg)
+            if category:
+                msg += ". " + ERROR_HINTS[category].format(login=login_hint.format(site=site))
+            audit(category.lower() if category else "error", started, kwargs)
             raise ToolError(msg) from e
         log.info("%s ok en %.2fs", name, time.monotonic() - started)
         audit("ok", started, kwargs)

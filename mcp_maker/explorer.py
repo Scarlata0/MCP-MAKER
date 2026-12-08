@@ -32,7 +32,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from mcp_maker import paths
+from mcp_maker import paths, runtime
 from mcp_maker.recorder import TASK_RE, UNLABELED, Recorder, build_record, is_text, redact_url
 from mcp_maker.runtime import configure_logging, error_message, launch_context
 
@@ -47,19 +47,10 @@ NOISE_HOSTS = (
     "quantserve", "scorecardresearch", "adsrvr", "criteo", "taboola", "outbrain", "cookielaw",
     "onetrust", "cookiebot", "cloudflareinsights", "intercom", "tiktok", "bing.com/bat",
 )
-CAPTCHA_URL_HINTS = (
-    "recaptcha", "hcaptcha", "challenges.cloudflare.com", "turnstile", "arkoselabs", "funcaptcha",
-    "captcha-delivery", "px-captcha", "perimeterx", "geo.captcha",
-)
-CAPTCHA_TEXT_HINTS = (
-    "verify you are human", "are you a robot", "unusual traffic", "just a moment...",
-    "just a moment…", "performing security verification", "checking your browser",
-    "verifica que eres humano", "no soy un robot", "comprobando tu navegador", "captcha",
-    "un momento…", "verificación de seguridad en curso",
-)
-# Marcas en el HTML de las páginas de reto, independientes del idioma. `_cf_chl_opt` solo
-# aparece en el reto de Cloudflare, no en el script pasivo (`jsd/oneshot`) de las páginas normales.
-CAPTCHA_HTML_HINTS = ("window._cf_chl_opt", "/orchestrate/chl_page/")
+# Marcas de retos antibot: compartidas con el runtime (detección, nunca resolución).
+CAPTCHA_URL_HINTS = runtime.CHALLENGE_URL_HINTS
+CAPTCHA_TEXT_HINTS = runtime.CHALLENGE_TEXT_HINTS
+CAPTCHA_HTML_HINTS = runtime.CHALLENGE_HTML_HINTS
 CAPTCHA_WARNING = (
     "posible captcha o control antibot. NO intentes resolverlo ni eludirlo: para, avisa al "
     "usuario y documenta la web como no compatible (regla 7 de CLAUDE.md)."

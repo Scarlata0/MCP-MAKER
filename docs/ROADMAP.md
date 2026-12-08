@@ -68,8 +68,8 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
 - [ ] Mejoras pendientes tras el intento con Letterboxd:
   - [ ] Chequeo antibot temprano en la fase 1 (probar 2-3 rutas clave antes de proponer)
   - [ ] Limitar y espaciar las peticiones de prueba del explorador (`fetch_get`)
-  - [ ] Estado `ANTIBOT` uniforme: auxiliar que detecte el reto en los módulos y el doctor lo
-        distinga de `ROTA`
+  - [x] Estado `ANTIBOT` uniforme: `runtime.check_http` detecta el reto en los módulos y el
+        doctor lo distingue de `ROTA`
   - [ ] Modo "verificación a mano": para webs con antibot, el usuario hace `login` y resuelve él
         la verificación; las tools navegan con el navegador (no `ctx.request`). Requiere precisar
         la regla 7 ("no eludir de forma automática; el usuario puede resolverlo a mano") si el
@@ -90,6 +90,13 @@ cada usuario sin servicios externos ni tocar el código de las webs.
       exigen consola interactiva y están bloqueados al agente en `.claude/settings.json`
 - [x] `SETTINGS` por web (contrato) con valores del usuario en `ctx.settings`
 - [x] Auditoría en `logs/audit.jsonl` (sin valores de argumentos) y `tools log`
+- [x] Errores con categoría (`SESSION_EXPIRED`, `ANTIBOT`, `RATE_LIMITED`, `NOT_FOUND`,
+      `INVALID_INPUT`), `runtime.check_http` con detección de retos antibot y estado `ANTIBOT`
+      en el doctor (de la PR #13 y de la parte compatible con la regla 7 de la #12)
+- [x] Análisis estático `mcp_maker/lint.py` (al cargar, doctor, `call` y `tools review`) y
+      `READ_POST_TOOLS` en el contrato
+- [x] Base de conocimiento `docs/PATRONES.md` + fase 7 "lo aprendido" y puerta dura en el
+      generador
 - [ ] Comprobar en el PC del usuario que Claude Code muestra la confirmación (elicitation) de
       una escritura real (la primera web con escrituras)
 - [ ] Tool `mcp_maker__status`: webs cargadas, estado de sesión conocido (último
