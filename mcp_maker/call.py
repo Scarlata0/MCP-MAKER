@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     ns = parser.parse_args(argv)
     try:
         paths.check_site(ns.site)
+        paths.load_env()
         kwargs = parse_args_list(ns.args)
         result = asyncio.run(call(ns.site, ns.function, kwargs))
     except SystemExit:

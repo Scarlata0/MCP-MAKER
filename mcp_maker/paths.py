@@ -16,6 +16,18 @@ CAPTURES_DIR = ROOT / "captures"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 
 
+def load_env(path: Path | None = None) -> bool:
+    """Carga las variables de `.env` (claves de API) sin sobrescribir las que ya existan.
+
+    `.env` está en .gitignore y Claude Code tiene prohibido leerlo: las claves las escribe el
+    usuario y los módulos las leen con `os.environ` en tiempo de ejecución.
+    """
+    from dotenv import load_dotenv
+
+    env_file = path or ROOT / ".env"
+    return env_file.is_file() and load_dotenv(env_file, override=False)
+
+
 def check_site(site: str) -> str:
     """Valida el id de la web (minúsculas ASCII, dígitos y `_`); evita rutas raras."""
     if not SITE_RE.match(site):

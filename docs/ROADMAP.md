@@ -32,6 +32,10 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
 - [x] `docs/GENERADOR.md` reescrito: reconocimiento → propuesta → revisión del usuario →
       investigación → módulo → verificación → informe
 - [x] Comandos `/new-site`, `/add-tool` y `/fix-site`
+- [x] **API primero** (fase 0 de `GENERADOR.md`): si la web tiene API oficial, pública y gratuita,
+      el módulo se hace con la API (`BROWSER = False`: sin Chromium ni perfil, plantilla
+      `sites/_template_api.py`); claves de API en `.env`, que cargan el servidor, `call` y el
+      doctor
 - [ ] Preautorizar en `.claude/settings.json` las tools de solo navegación del explorador y
       `doctor`/`call` (decisión del usuario; `allow_mutations` siempre con confirmación)
 - [ ] **Primera web real de extremo a extremo** en el PC del usuario con `/new-site`
@@ -39,10 +43,21 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
   - 2026-12-08, Letterboxd: catálogo aprobado (8 lecturas + 3 escrituras), pero Cloudflare
     muestra su verificación anti-bot al Chromium del proyecto en búsqueda, reseñas, `/films/`
     filtrado y `/s/*` (escrituras). Sin módulo: pendiente decidir entre módulo parcial de solo
-    lectura (fichas y perfiles públicos, `HEADLESS = False`), no compatible o reintentar más tarde
+    lectura (fichas y perfiles públicos, `HEADLESS = False`), no compatible o reintentar más tarde.
+    Decisión: aparcada; la primera web será Open Library (API pública y gratuita)
   - [x] Lo aprendido: el explorador detecta el reto de Cloudflare por la marca del HTML
         (`_cf_chl_opt`, independiente del idioma) y `launch_context` distingue "falta
         Chromium" de "perfil en uso"
+- [ ] Mejoras pendientes tras el intento con Letterboxd:
+  - [ ] Chequeo antibot temprano en la fase 1 (probar 2-3 rutas clave antes de proponer)
+  - [ ] Limitar y espaciar las peticiones de prueba del explorador (`fetch_get`)
+  - [ ] Estado `ANTIBOT` uniforme: auxiliar que detecte el reto en los módulos y el doctor lo
+        distinga de `ROTA`
+  - [ ] Modo "verificación a mano": para webs con antibot, el usuario hace `login` y resuelve él
+        la verificación; las tools navegan con el navegador (no `ctx.request`). Requiere precisar
+        la regla 7 ("no eludir de forma automática; el usuario puede resolverlo a mano") si el
+        usuario lo aprueba
+  - [ ] Avisar al arrancar el explorador si falta Chromium
 
 ## 🏁 Versión 1.0
 La 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con

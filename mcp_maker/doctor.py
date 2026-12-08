@@ -144,6 +144,7 @@ def print_report(results: list[Result], untested: dict[str, list[str]], out=sys.
 async def run(site: str | None, timeout_s: float = DEFAULT_TIMEOUT_S) -> int:
     from mcp_maker.server import load_sites
 
+    paths.load_env()
     modules, problems = load_sites(site)
     results = [Result(name, "-", INVALID, problem) for name, problem in problems.items()]
     untested: dict[str, list[str]] = {}

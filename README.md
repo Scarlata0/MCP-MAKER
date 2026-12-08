@@ -4,8 +4,9 @@ Convierte las webs que uses en **herramientas MCP locales** para tus agentes (Cl
 Claude Desktop…), sin pasar por servicios de terceros.
 
 1. Le dices a Claude Code qué web quieres (`/new-site https://letterboxd.com`).
-2. Claude Code **investiga la web él solo** con un navegador y te **propone** qué herramientas
-   crear (buscar películas, ver una ficha, tu watchlist…).
+2. Claude Code **investiga la web él solo** y te **propone** qué herramientas crear (buscar
+   películas, ver una ficha, tu watchlist…). Si la web tiene una API pública y gratuita, lo
+   hace todo con la API; si no, la recorre con un navegador.
 3. Tú revisas la propuesta y pides cambios. Claude Code escribe el módulo y lo verifica.
 4. Un servidor MCP local expone esas funciones como tools, usando tu propia sesión del navegador,
    que nunca sale de tu PC.
@@ -55,6 +56,10 @@ python -m mcp_maker.login letterboxd https://letterboxd.com/sign-in/
 ```
 
 Se abre el navegador: inicia sesión normalmente y pulsa Enter en la consola.
+
+Si la API de una web pide una clave (gratuita), Claude Code te dirá cómo conseguirla. Cópiala
+en un archivo `.env` en la carpeta del proyecto (usa `.env.example` como modelo), nunca en el
+chat. `.env` no se sube a GitHub y Claude Code no puede leerlo.
 
 Las tools aparecen como `<web>__<función>` (p. ej. `letterboxd__search_films`). Tras crear o
 cambiar tools, reinicia Claude Code para que las cargue.

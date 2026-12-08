@@ -50,6 +50,7 @@ _CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
     ("WRITE_TOOLS", (set, frozenset), True),
     ("MIN_INTERVAL_S", (int, float), True),
     ("HEADLESS", (bool,), False),
+    ("BROWSER", (bool,), False),
     ("SMOKE_TESTS", (dict,), True),
 ]
 
@@ -112,6 +113,11 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
         errors.append(f"SITE={site!r} no válido (minúsculas ASCII, dígitos y '_')")
     if module.MIN_INTERVAL_S < 0:
         errors.append("MIN_INTERVAL_S no puede ser negativo")
+    if getattr(module, "BROWSER", True) is False and module.LOGIN_URL is not None:
+        errors.append(
+            "con BROWSER = False, LOGIN_URL debe ser None: los módulos de API no usan la sesión "
+            "del navegador"
+        )
 
     funcs = public_functions(module)
     if not funcs:
@@ -247,8 +253,26 @@ def launch_error_message(user_data_dir: Path, exc: BaseException) -> str:
     )
 
 
+class ApiContext:
+    """Contexto ligero para módulos de API (`BROWSER = False`): sin Chromium ni perfil.
+
+    Solo ofrece `ctx.request` (un APIRequestContext de Playwright), así que el código de las
+    funciones es el mismo que en un módulo con navegador.
+    """
+
+    def __init__(self, request: Any):
+        self.request = request
+
+    async def close(self) -> None:
+        await self.request.dispose()
+
+
 class BrowserPool:
-    """Un contexto persistente de Chromium por web, abierto la primera vez que se necesita."""
+    """Un contexto por web, abierto la primera vez que se necesita.
+
+    Persistente de Chromium (con el perfil y la sesión del usuario) para los módulos normales,
+    o `ApiContext` para los que declaran `BROWSER = False`.
+    """
 
     def __init__(self, profile_dir: Callable[[str], Path]):
         self._profile_dir = profile_dir
@@ -268,6 +292,11 @@ class BrowserPool:
                     from playwright.async_api import async_playwright
 
                     self._pw = await async_playwright().start()
+            if getattr(module, "BROWSER", True) is False:
+                log.info("contexto de API para %s (sin navegador)", site)
+                ctx = ApiContext(await self._pw.request.new_context())
+                self._contexts[site] = ctx
+                return ctx
             path = self._profile_dir(site)
             headless = getattr(module, "HEADLESS", True)
             log.info("abriendo perfil de %s en %s (headless=%s)", site, path, headless)
