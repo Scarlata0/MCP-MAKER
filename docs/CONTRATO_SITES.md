@@ -46,6 +46,9 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
   respuesta indica sesión caducada (redirección a login, 401/403), el mensaje debe empezar por
   `SESSION_EXPIRED:`.
 - Las funciones auxiliares empiezan por `_` (no se exponen).
+- Solo se importan la biblioteca estándar, `playwright` y `mcp`, nunca `mcp_maker` ni otros
+  módulos de `sites/`: el exportador (`python -m mcp_maker.export`) copia el módulo solo y
+  rechaza los que no son autocontenidos.
 
 ## Análisis estático (`python -m mcp_maker.lint`)
 

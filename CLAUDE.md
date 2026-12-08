@@ -19,7 +19,9 @@ del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de Open
 permisos `off`/`ask`/`auto`, ajustes por web y auditoría; errores con categoría (`ANTIBOT`…),
 análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Fase 4
 implementada: servidor por HTTP con token para una VM local ([docs/VM.md](docs/VM.md)) y puente
-stdio → HTTP para Claude Desktop; falta probarla en el PC del usuario.
+stdio → HTTP para Claude Desktop; falta probarla en el PC del usuario. Fase 5 hecha:
+`mcp_maker.export` genera servidores MCP independientes de una web (falta solo el `.mcpb`
+opcional).
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -48,8 +50,11 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 6. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
    nunca maneja credenciales. **Grabador** (`mcp_maker/recorder.py`): grabación manual, plan B.
 7. **Exportador** (`mcp_maker/export.py`, Fase 5): convierte `sites/<site>.py` en un servidor MCP
-   independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
-   `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
+   independiente en `exports/<site>/` (`mcp_runtime.py` + `site_module.py` + `server.py`,
+   `login.py`, README, dependencias), con tools sin prefijo, perfil en `profile/` o
+   `MCP_PROFILE_DIR` y un `config.toml` propio opcional. Copia el núcleo `mcp_maker/runtime.py`
+   tal cual: por eso `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`),
+   y un módulo de `sites/` no puede importar `mcp_maker` ni `sites` (el exportador lo rechaza).
 
 Detalle y decisiones de diseño: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
@@ -85,7 +90,8 @@ mcp-maker/
 │   ├── tools.py            ← CLI para editar config.toml (list, enable, permission, ...)
 │   ├── lint.py             ← análisis estático de sites/ (código prohibido, escrituras ocultas)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
-│   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
+│   ├── doctor.py           ← ejecuta los SMOKE_TESTS
+│   └── export.py           ← exporta una web como servidor MCP independiente (exports/<site>/)
 ├── sites/                  ← un módulo por web; _template.py (navegador) y _template_api.py (API)
 ├── .env.example            ← modelo de .env para claves de API (.env nunca se sube ni se lee)
 ├── config.example.toml     ← modelo de config.toml (config.toml: local, ignorado por git)
@@ -119,10 +125,9 @@ python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
 python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión/antibot, 1 rota)
 python -m mcp_maker.lint [site]             # análisis estático de los módulos (salida 1 si hay errores)
 python -m mcp_maker.tools list|enable|disable|permission|review|settings|log   # config.toml
+python -m mcp_maker.export <site> [--out DIR] [--force]   # servidor MCP independiente de una web
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
-
-Previsto: `python -m mcp_maker.export <site>` (Fase 5).
 
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
