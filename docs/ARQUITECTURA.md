@@ -76,6 +76,28 @@ sesiones, sin intermediarios.
     llamada no espera porque la llamada ya esperó). El doctor usa el mismo limitador.
   - Valida cada módulo contra el contrato y convierte las excepciones en errores de tool
     legibles (a `SESSION_EXPIRED` le añade el comando de login). Nunca escribe en stdout.
+  - Aplica una `ToolPolicy` (ver abajo). La de por defecto lo expone todo sin preguntar; el
+    servidor principal usa `ConfigPolicy` (`mcp_maker/config.py`), que lee `config.toml`.
+
+### Política de tools (`config.toml`)
+Idea tomada de OpenTabs (ver [IDEAS_OPENTABS.md](IDEAS_OPENTABS.md)): que el servidor se adapte a
+cada usuario sin tocar el código de las webs. `config.toml` (en `.gitignore`, sin secretos) lo
+edita `python -m mcp_maker.tools` y decide:
+- **Qué se carga:** webs y tools desactivadas no se registran, así que no ocupan contexto del
+  agente.
+- **Permisos por tool:** `auto` (se ejecuta), `ask` (el runtime pide confirmación al usuario con
+  la *elicitation* de MCP antes de ejecutar; si el cliente no la admite, se niega) y `off` (no
+  se registra). Por defecto, lecturas `auto` y escrituras `ask`.
+- **Aprobación ligada al código:** un `auto` de escritura solo vale mientras la huella SHA-256
+  de `sites/<site>.py` coincida con la aprobada (`reviewed`); si el módulo cambia, vuelve a
+  `ask`. Conceder `auto` o aprobar un módulo exige una consola interactiva, y
+  `.claude/settings.json` bloquea esos comandos y la edición de `config.toml` al agente.
+- **Ajustes por web:** valores para los `SETTINGS` del módulo, que llegan en `ctx.settings`.
+- **Auditoría:** cada llamada se anota en `logs/audit.jsonl` (tool, permiso, resultado,
+  duración y nombres de los argumentos, nunca sus valores). `python -m mcp_maker.tools log`.
+
+`call` y el doctor aplican los ajustes pero no las desactivaciones: verifican el módulo entero.
+Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores por defecto.
 
 ### 4. Login (`mcp_maker/login.py`)
 - Abre `profiles/<site>` en modo visible en `LOGIN_URL` para que el usuario inicie sesión a mano
@@ -112,6 +134,8 @@ sesiones, sin intermediarios.
 | API interna primero, DOM como respaldo | Los endpoints JSON son rápidos y estables; los selectores del DOM son frágiles |
 | El modelo explora y propone; el usuario revisa | El usuario no programa ni graba: su trabajo es decidir qué tools quiere. Etiquetar cada tarea (`set_task`) permite saber qué peticiones corresponden a qué función |
 | Escrituras bloqueadas al explorar | Explorar no debe modificar la cuenta del usuario sin su permiso explícito |
+| Permisos en el servidor (`ask` con elicitation) además de `destructiveHint` | El cliente puede tener las tools preautorizadas; la confirmación del servidor no depende de cómo esté configurado, y el usuario decide por tool y por web |
+| Lo desactivado no se registra (en vez de devolver error) | Cada tool registrada ocupa contexto del agente aunque no se use |
 | Export autocontenido (copia el núcleo) en vez de depender del paquete | El servidor exportado sigue funcionando aunque MCP-MAKER cambie o no esté instalado; a cambio, no recibe mejoras salvo que se vuelva a exportar |
 
 ## Lo que no se copia de Bowmark

@@ -1,6 +1,7 @@
 """Rutas del proyecto y validación del id de web.
 
-`MCP_MAKER_HOME` permite usar otra carpeta raíz (por defecto, la raíz del repositorio).
+`MCP_MAKER_HOME` permite usar otra carpeta raíz (por defecto, la raíz del repositorio) para
+`profiles/`, `captures/`, `logs/` y `config.toml`.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from pathlib import Path
 ROOT = Path(os.environ.get("MCP_MAKER_HOME") or Path(__file__).resolve().parents[1])
 PROFILES_DIR = ROOT / "profiles"
 CAPTURES_DIR = ROOT / "captures"
+LOGS_DIR = ROOT / "logs"
 
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 

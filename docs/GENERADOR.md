@@ -84,6 +84,8 @@ Criterios:
   aprueba.
 - Junta tareas parecidas en una tool con parámetros en lugar de muchas tools casi iguales.
 - Señala lo que no se puede hacer o es frágil (sin API, solo DOM, contenido dinámico).
+- Si hay preferencias que cambian de un usuario a otro (idioma, región, cuenta o lista por
+  defecto), propónlas como `SETTINGS` del módulo en vez de parámetros repetidos en cada tool.
 
 **Espera la respuesta del usuario.** Puede aprobar, quitar, renombrar o pedir más tools. No
 generes código hasta tener el visto bueno (con `/add-tool`, el visto bueno es la propia
@@ -102,6 +104,9 @@ Para cada tool aprobada (sin API):
 3. `list_requests(task=...)` y `get_request(id)`: encuentra la petición que trae los datos, su
    método, parámetros y el formato de la respuesta. Ignora analítica y publicidad.
 4. Confirma con `fetch_get` variando parámetros (paginación, límite, idioma…).
+   Como pista de qué endpoints buscar puedes mirar si OpenTabs (licencia MIT) tiene un plugin
+   de esa web (`plugins/<web>` en github.com/opentabs-dev/opentabs), pero verifícalo siempre
+   con el explorador: el módulo se basa en lo que tú compruebas.
 5. Si no hay API JSON, la tool leerá el HTML: con `get_request` del documento identifica una
    estructura estable (atributos `data-*`, JSON incrustado, `<meta>`, roles) y evita clases CSS
    generadas.
@@ -135,8 +140,11 @@ Escribe `sites/<site>.py` siguiendo [CONTRATO_SITES.md](CONTRATO_SITES.md) al pi
    incluidos casos límite (búsqueda sin resultados, id inexistente).
 3. `python -m mcp_maker.doctor <site>` hasta que todo salga `OK`. Si sale `SESION`, pide al
    usuario que inicie sesión.
-4. Las escrituras no se ejecutan con `call`: indica al usuario cómo probarlas como tools MCP
-   (Claude Code le pedirá confirmación).
+4. Las escrituras no se ejecutan con `call`: indica al usuario cómo probarlas como tools MCP.
+   Por defecto el servidor le pide confirmación en cada escritura (permiso `ask`). Si quiere
+   que alguna se ejecute sin preguntar, que lo haga él en su consola:
+   `python -m mcp_maker.tools permission <site> <tool> auto`. Tú nunca cambias permisos ni
+   editas `config.toml`.
 5. Corrige y repite. Si algo no se puede resolver, explícalo en vez de inventar.
 
 ## Fase 6: informe al usuario
@@ -146,6 +154,9 @@ Escribe `sites/<site>.py` siguiendo [CONTRATO_SITES.md](CONTRATO_SITES.md) al pi
 - Cómo usarlas: el servidor `mcp-maker` ya está en `.mcp.json`; en otra carpeta o en Claude
   Desktop, ver el README. Hay que reiniciar Claude Code para que cargue las tools nuevas.
 - Sugerencias de tools adicionales que el usuario puede pedir con `/add-tool`.
+- Cómo adaptar la web a su gusto: `python -m mcp_maker.tools list <site>` (estado y permisos),
+  `disable <site> <tool>` para las que no vaya a usar y `settings <site>` si el módulo tiene
+  `SETTINGS`.
 
 ## Reparación (`/fix-site`)
 

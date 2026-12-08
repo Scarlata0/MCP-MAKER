@@ -3,7 +3,11 @@
     "deny": [
       "Read(./profiles/**)",
       "Read(./.env)",
-      "Read(./.env.*)"
+      "Read(./.env.*)",
+      "Edit(./config.toml)",
+      "Write(./config.toml)",
+      "Bash(python -m mcp_maker.tools permission:*)",
+      "Bash(python -m mcp_maker.tools review:*)"
     ]
   }
 }

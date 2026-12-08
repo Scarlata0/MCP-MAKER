@@ -35,6 +35,7 @@ from mcp_maker.runtime import (
     ThrottledContext,
     begin_call,
     error_message,
+    merge_settings,
     public_functions,
 )
 
@@ -69,9 +70,14 @@ async def check_module(
     module: ModuleType,
     get_context: Callable[[ModuleType], Any],
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    settings: dict[str, Any] | None = None,
 ) -> list[Result]:
-    """Ejecuta los SMOKE_TESTS de un módulo ya validado."""
+    """Ejecuta los SMOKE_TESTS de un módulo ya validado, con los ajustes del usuario."""
     site = module.SITE
+    try:
+        effective = merge_settings(module, settings)
+    except ValueError as e:
+        return [Result(site, "-", INVALID, f"config.toml: {e}")]
     try:
         ctx = await get_context(module)
     except Exception as e:
@@ -79,7 +85,7 @@ async def check_module(
 
     funcs = public_functions(module)
     limiter = RateLimiter(module.MIN_INTERVAL_S)
-    ctx = ThrottledContext(ctx, limiter)  # el intervalo también entre peticiones internas
+    ctx = ThrottledContext(ctx, limiter, effective)  # intervalo también entre peticiones internas
     results: list[Result] = []
     for fname, kwargs in module.SMOKE_TESTS.items():
         await begin_call(limiter)
@@ -154,11 +160,14 @@ async def run(site: str | None, timeout_s: float = DEFAULT_TIMEOUT_S) -> int:
     if not modules and not problems:
         print("No hay webs en sites/ (los archivos que empiezan por '_' no cuentan).")
         return 0
+    from mcp_maker import config
+
+    cfg = config.load_or_default()
     pool = BrowserPool(paths.profile_dir)
     try:
         for module in modules:
             print(f"Comprobando {module.SITE}...", flush=True)
-            results += await check_module(module, pool.get, timeout_s)
+            results += await check_module(module, pool.get, timeout_s, cfg.site(module.SITE).settings)
             untested[module.SITE] = untested_functions(module)
     finally:
         await pool.close()

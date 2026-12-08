@@ -16,18 +16,25 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 | `HEADLESS` | `bool` | no (def. `True`) | `False` si la web bloquea el modo headless |
 | `BROWSER` | `bool` | no (def. `True`) | `False` para módulos que solo usan una API: sin Chromium ni perfil; exige `LOGIN_URL = None` |
 | `SMOKE_TESTS` | `dict[str, dict]` | sí | Función de lectura → kwargs de ejemplo para `doctor` |
+| `SETTINGS` | `dict[str, str \| int \| float \| bool]` | no | Preferencias del usuario con su valor por defecto (`{"language": "en"}`). El usuario las cambia con `python -m mcp_maker.tools settings <site> clave=valor` (en `config.toml`) y las funciones las leen en `ctx.settings["language"]`. Claves en `snake_case`; nunca secretos (las claves de API van en `.env`) |
 
 ## Funciones públicas (= tools)
 
 - `async def nombre(ctx: BrowserContext, ...) -> dict | list[dict] | str`. Con `BROWSER = False`,
   `ctx` solo tiene `ctx.request` (cliente HTTP de Playwright); el resto del código es igual.
 - `ctx` es siempre el primer parámetro; el runtime lo inyecta y no aparece en el esquema.
+  `ctx.settings` tiene los ajustes efectivos de la web (`SETTINGS` + `config.toml`).
+- El nombre de parámetro `mcp_request_ctx` está reservado (el runtime lo usa para pedir
+  confirmaciones al usuario).
 - Nombre en `snake_case` ASCII inglés; `SITE + "__" + nombre` ≤ 64 caracteres.
 - Todos los demás parámetros con type hints y, si procede, valor por defecto.
 - Docstring en español, en una o dos frases: qué hace y qué devuelve. Si modifica datos, decirlo.
 - Peticiones con `ctx.request.get/post(...)`. Para webs sin JSON, `page = await ctx.new_page()` y
   selectores de Playwright, cerrando la página al terminar.
 - Devolver **solo los campos útiles**, con nombres claros. Nunca el cuerpo en bruto.
+- Las escrituras (`WRITE_TOOLS`) piden confirmación al usuario por defecto (permiso `ask`, ver
+  [ARQUITECTURA.md](ARQUITECTURA.md#política-de-tools-configtoml)): el docstring y los nombres
+  de los parámetros deben bastar para que el usuario entienda qué va a aprobar.
 - Errores: `raise RuntimeError("<funcion>: <motivo>")`, con el código HTTP si aplica. Si la
   respuesta indica sesión caducada (redirección a login, 401/403), el mensaje debe empezar por
   `SESSION_EXPIRED:`.

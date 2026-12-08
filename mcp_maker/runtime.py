@@ -1,8 +1,8 @@
 """Núcleo del runtime de MCP-MAKER: convierte módulos de web en un servidor MCP (FastMCP).
 
 IMPORTANTE: este archivo debe ser AUTOCONTENIDO. Solo puede importar la biblioteca estándar,
-`mcp` y `playwright`, nunca otros módulos de `mcp_maker`, porque el exportador (Fase 5) lo copia
-tal cual dentro de cada servidor independiente.
+`mcp` (y `pydantic`, que viene con `mcp`) y `playwright`, nunca otros módulos de `mcp_maker`,
+porque el exportador (Fase 5) lo copia tal cual dentro de cada servidor independiente.
 
 Qué hace:
 - Valida cada módulo contra docs/CONTRATO_SITES.md.
@@ -11,6 +11,9 @@ Qué hace:
   `readOnlyHint`/`destructiveHint` según `WRITE_TOOLS`.
 - Abre de forma perezosa un contexto persistente de Chromium por web y lo reutiliza.
 - Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
+- Aplica una `ToolPolicy`: qué tools se exponen, su permiso (`off` / `ask` / `auto`; `ask` pide
+  confirmación al usuario con la *elicitation* de MCP), los ajustes de cada web (`ctx.settings`) y
+  el registro de auditoría. La política por defecto lo expone todo sin preguntar.
 - Convierte las excepciones en errores de tool legibles. Los logs van a stderr, nunca a stdout.
 """
 
@@ -22,6 +25,7 @@ import inspect
 import logging
 import os
 import re
+import json
 import sys
 import time
 import typing
@@ -31,9 +35,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 log = logging.getLogger("mcp_maker")
 
@@ -42,6 +47,9 @@ FUNC_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,40}$")
 SESSION_EXPIRED = "SESSION_EXPIRED"
 DEFAULT_LOGIN_HINT = "python -m mcp_maker.login {site}"
+PERMISSIONS = ("off", "ask", "auto")
+SETTING_TYPES = (str, int, float, bool)
+MCP_CTX_PARAM = "mcp_request_ctx"  # parámetro oculto por el que FastMCP inyecta su Context (confirmaciones)
 
 # (nombre, tipos aceptados, obligatoria)
 _CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
@@ -53,6 +61,7 @@ _CONSTANTS: list[tuple[str, tuple[type, ...], bool]] = [
     ("HEADLESS", (bool,), False),
     ("BROWSER", (bool,), False),
     ("SMOKE_TESTS", (dict,), True),
+    ("SETTINGS", (dict,), False),
 ]
 
 
@@ -145,10 +154,17 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
                 errors.append(f"{fname}: no se admiten *args ni **kwargs")
             elif p.name not in hints:
                 errors.append(f"{fname}: el parámetro {p.name!r} no tiene type hint")
+            elif p.name == MCP_CTX_PARAM:
+                errors.append(f"{fname}: el nombre de parámetro {p.name!r} está reservado")
 
     for w in module.WRITE_TOOLS:
         if w not in funcs:
             errors.append(f"WRITE_TOOLS menciona {w!r}, que no es una función pública")
+    for key, value in getattr(module, "SETTINGS", {}).items():
+        if not isinstance(key, str) or not FUNC_NAME_RE.match(key):
+            errors.append(f"SETTINGS: la clave {key!r} debe ser snake_case ASCII")
+        elif not isinstance(value, SETTING_TYPES):
+            errors.append(f"SETTINGS[{key!r}]: el valor por defecto debe ser str, int, float o bool")
     for s, kwargs in module.SMOKE_TESTS.items():
         if s not in funcs:
             errors.append(f"SMOKE_TESTS menciona {s!r}, que no es una función pública")
@@ -157,6 +173,100 @@ def validate_module(module: ModuleType, prefix_tools: bool = True) -> list[str]:
         if not isinstance(kwargs, dict):
             errors.append(f"SMOKE_TESTS[{s!r}] debe ser un dict de argumentos")
     return errors
+
+
+def merge_settings(module: ModuleType, overrides: dict[str, Any] | None) -> dict[str, Any]:
+    """Ajustes efectivos de una web: los `SETTINGS` del módulo con los valores del usuario encima.
+
+    Solo se aceptan las claves que el módulo declara y con el mismo tipo que su valor por
+    defecto (un `int` vale donde se espera `float`). Lanza ValueError si algo no encaja.
+    """
+    defaults: dict[str, Any] = dict(getattr(module, "SETTINGS", {}))
+    for key, value in (overrides or {}).items():
+        if key not in defaults:
+            known = ", ".join(sorted(defaults)) or "(ninguno)"
+            raise ValueError(f"{module.SITE}: ajuste desconocido {key!r}; disponibles: {known}")
+        expected = type(defaults[key])
+        ok = isinstance(value, expected) and not (expected is not bool and isinstance(value, bool))
+        if expected is float and isinstance(value, int) and not isinstance(value, bool):
+            value, ok = float(value), True
+        if not ok:
+            raise ValueError(
+                f"{module.SITE}: el ajuste {key!r} debe ser {expected.__name__}, no "
+                f"{type(value).__name__}"
+            )
+        defaults[key] = value
+    return defaults
+
+
+class ToolPolicy:
+    """Decide qué se expone y cómo. Esta versión por defecto lo expone todo sin preguntar.
+
+    El servidor principal usa una subclase que lee la configuración local del usuario
+    (`mcp_maker/config.py`); los servidores exportados pueden usar esta tal cual.
+    """
+
+    def enabled(self, site: str, function: str, writes: bool) -> bool:
+        """Si la tool se registra. Las que no, no ocupan contexto del agente."""
+        return True
+
+    def permission(self, site: str, function: str, writes: bool) -> str:
+        """`auto` (se ejecuta), `ask` (pide confirmación al usuario) u `off` (no se registra)."""
+        return "auto"
+
+    def settings(self, site: str) -> dict[str, Any]:
+        """Valores del usuario para los `SETTINGS` de la web (se validan con `merge_settings`)."""
+        return {}
+
+    def allow_hint(self, site: str, function: str) -> str:
+        """Cómo permitir una tool sin confirmación, para el error cuando el cliente no sabe pedirla."""
+        return "cambia su permiso a 'auto' en la configuración del servidor"
+
+    def audit(self, event: dict[str, Any]) -> None:
+        """Recibe un evento por llamada (sin valores de argumentos). Por defecto no guarda nada."""
+
+
+class Confirmation(BaseModel):
+    """Respuesta que se pide al usuario antes de ejecutar una tool con permiso `ask`."""
+
+    confirm: bool = Field(description="Marca para permitir esta acción")
+
+
+def _preview_args(kwargs: dict[str, Any], limit: int = 600) -> str:
+    text = json.dumps(kwargs, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+async def confirm_call(mcp_ctx: Any, name: str, site: str, writes: bool, kwargs: dict[str, Any],
+                       allow_hint: str) -> None:
+    """Pide al usuario que apruebe la llamada (elicitation de MCP). Lanza ToolError si no la aprueba.
+
+    Si el cliente no admite confirmaciones, la llamada se rechaza: nunca se ejecuta una tool
+    `ask` sin que una persona la haya aprobado.
+    """
+    session = None
+    try:
+        session = mcp_ctx.session if mcp_ctx is not None else None
+    except Exception:  # Context sin petición en curso (llamada directa, tests)
+        session = None
+    params = getattr(session, "client_params", None)
+    caps = getattr(params, "capabilities", None)
+    if session is None or getattr(caps, "elicitation", None) is None:
+        raise ToolError(
+            f"{name} necesita la confirmación del usuario, pero este cliente MCP no admite "
+            f"confirmaciones (elicitation). No se ha ejecutado. Para permitirla sin preguntar, "
+            f"el usuario debe ejecutar: {allow_hint}"
+        )
+    what = "modificar datos en" if writes else "usar"
+    message = f"¿Permitir que {name} vaya a {what} {site}?\nArgumentos: {_preview_args(kwargs)}"
+    try:
+        result = await mcp_ctx.elicit(message=message, schema=Confirmation)
+    except Exception as e:
+        raise ToolError(f"{name}: no se pudo pedir la confirmación ({error_message(e)}); "
+                        f"no se ha ejecutado") from e
+    if getattr(result, "action", None) != "accept" or not result.data.confirm:
+        raise ToolError(f"{name}: el usuario no lo ha aprobado; no se ha ejecutado. No reintentes "
+                        f"sin que lo pida.")
 
 
 # --------------------------------------------------------------------------- navegador
@@ -376,14 +486,17 @@ class _ThrottledRequest:
 class ThrottledContext:
     """Contexto que se pasa a las funciones: igual que el real, pero con `request` limitado.
 
+    `ctx.settings` tiene los ajustes efectivos de la web (`SETTINGS` del módulo + usuario).
+
     Las páginas (`ctx.new_page()` y la navegación) no pasan por aquí; el intervalo entre
     llamadas a tools sí se aplica siempre.
     """
 
-    def __init__(self, ctx: Any, limiter: RateLimiter):
+    def __init__(self, ctx: Any, limiter: RateLimiter, settings: dict[str, Any] | None = None):
         self._ctx = ctx
         request = getattr(ctx, "request", None)
         self.request = _ThrottledRequest(request, limiter) if request is not None else None
+        self.settings: dict[str, Any] = dict(settings or {})
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ctx, name)
@@ -405,8 +518,17 @@ def _make_tool(
     get_context: Callable[[ModuleType], Any],
     limiter: RateLimiter,
     login_hint: str,
+    *,
+    policy: ToolPolicy | None = None,
+    permission: str = "auto",
+    settings: dict[str, Any] | None = None,
 ) -> Callable[..., Any]:
-    """Envuelve `fn(ctx, ...)` en `tool(...)`: inyecta el contexto y oculta `ctx` del esquema."""
+    """Envuelve `fn(ctx, ...)` en `tool(...)`: inyecta el contexto y oculta `ctx` del esquema.
+
+    Con `permission="ask"` pide confirmación al usuario antes de ejecutar. Cada llamada se
+    notifica a `policy.audit` con el resultado, sin los valores de los argumentos.
+    """
+    policy = policy or ToolPolicy()
     hints = typing.get_type_hints(fn)
     sig = inspect.signature(fn)
     params = [
@@ -415,29 +537,58 @@ def _make_tool(
     ]
     ret = hints.get("return", sig.return_annotation)
     site = module.SITE
+    writes = fn.__name__ in module.WRITE_TOOLS
+    settings = dict(settings or {})
+
+    def audit(outcome: str, started: float, kwargs: dict[str, Any]) -> None:
+        try:
+            policy.audit({
+                "ts": round(time.time(), 3), "tool": name, "site": site, "function": fn.__name__,
+                "write": writes, "permission": permission, "outcome": outcome,
+                "seconds": round(time.monotonic() - started, 3), "args": sorted(kwargs),
+            })
+        except Exception as e:  # el registro nunca debe romper la tool
+            log.warning("no se pudo registrar la llamada a %s: %s", name, e)
 
     async def tool(**kwargs: Any) -> Any:
+        mcp_ctx = kwargs.pop(MCP_CTX_PARAM, None)
         started = time.monotonic()
+        if permission == "ask":
+            try:
+                await confirm_call(mcp_ctx, name, site, writes, kwargs,
+                                   policy.allow_hint(site, fn.__name__))
+            except ToolError:
+                audit("denied", started, kwargs)
+                raise
         try:
             await begin_call(limiter)
-            ctx = ThrottledContext(await get_context(module), limiter)
+            ctx = ThrottledContext(await get_context(module), limiter, settings)
             result = await fn(ctx, **kwargs)
         except ToolError:
+            audit("error", started, kwargs)
             raise
         except Exception as e:
             msg = error_message(e)
             log.warning("%s falló: %s", name, msg)
-            if msg.startswith(SESSION_EXPIRED):
+            expired = msg.startswith(SESSION_EXPIRED)
+            if expired:
                 msg += f". Inicia sesión de nuevo con: {login_hint.format(site=site)}"
+            audit("session_expired" if expired else "error", started, kwargs)
             raise ToolError(msg) from e
         log.info("%s ok en %.2fs", name, time.monotonic() - started)
+        audit("ok", started, kwargs)
         return result
+
+    # FastMCP inyecta su Context en el parámetro anotado con Context y lo quita del esquema.
+    ctx_param = inspect.Parameter(MCP_CTX_PARAM, inspect.Parameter.KEYWORD_ONLY, default=None,
+                                  annotation=Context)
+    exposed = params + [ctx_param]
 
     tool.__name__ = fn.__name__
     tool.__qualname__ = fn.__name__
     tool.__doc__ = inspect.cleandoc(fn.__doc__ or "")
-    tool.__signature__ = sig.replace(parameters=params, return_annotation=ret)  # type: ignore[attr-defined]
-    tool.__annotations__ = {p.name: p.annotation for p in params} | {"return": ret}
+    tool.__signature__ = sig.replace(parameters=exposed, return_annotation=ret)  # type: ignore[attr-defined]
+    tool.__annotations__ = {p.name: p.annotation for p in exposed} | {"return": ret}
     return tool
 
 
@@ -450,6 +601,7 @@ def create_server(
     instructions: str | None = None,
     login_hint: str = DEFAULT_LOGIN_HINT,
     pool: Any = None,
+    policy: ToolPolicy | None = None,
 ) -> FastMCP:
     """Crea un servidor FastMCP con las funciones públicas de cada módulo como tools.
 
@@ -458,9 +610,13 @@ def create_server(
       `False` → solo `<función>` (servidores exportados de una sola web).
     - `pool` permite inyectar otro proveedor de contextos (tests); debe tener
       `async get(module)` y `async close()`.
-    Lanza ValueError si algún módulo no cumple el contrato o hay nombres repetidos.
+    - `policy` decide qué tools se registran, su permiso, los ajustes y la auditoría (por
+      defecto, `ToolPolicy()`: todo expuesto y sin confirmación).
+    Lanza ValueError si algún módulo no cumple el contrato, hay nombres repetidos o los ajustes
+    del usuario no encajan con los `SETTINGS` del módulo.
     """
     modules = list(modules)
+    policy = policy or ToolPolicy()
     pool = pool or BrowserPool(profile_dir)
 
     @asynccontextmanager
@@ -481,22 +637,34 @@ def create_server(
             raise ValueError(f"SITE {module.SITE!r} repetido")
         seen_sites.add(module.SITE)
         limiter = RateLimiter(module.MIN_INTERVAL_S)
+        settings = merge_settings(module, policy.settings(module.SITE))
         for fname, fn in public_functions(module).items():
             tname = tool_name(module.SITE, fname, prefix_tools)
             if tname in seen_tools:
                 raise ValueError(f"tool {tname!r} repetida")
             seen_tools.add(tname)
             writes = fname in module.WRITE_TOOLS
+            if not policy.enabled(module.SITE, fname, writes):
+                log.debug("tool desactivada: %s", tname)
+                continue
+            permission = policy.permission(module.SITE, fname, writes)
+            if permission not in PERMISSIONS:
+                raise ValueError(f"{tname}: permiso {permission!r} no válido (off, ask o auto)")
+            if permission == "off":
+                log.debug("tool con permiso off: %s", tname)
+                continue
             annotations = ToolAnnotations(
                 readOnlyHint=not writes,
                 destructiveHint=writes,
                 openWorldHint=True,
             )
             server.add_tool(
-                _make_tool(fn, module, tname, pool.get, limiter, login_hint),
+                _make_tool(fn, module, tname, pool.get, limiter, login_hint,
+                           policy=policy, permission=permission, settings=settings),
                 name=tname,
                 description=inspect.cleandoc(fn.__doc__ or ""),
                 annotations=annotations,
             )
-            log.debug("tool registrada: %s (%s)", tname, "escritura" if writes else "lectura")
+            log.debug("tool registrada: %s (%s, %s)", tname,
+                      "escritura" if writes else "lectura", permission)
     return server

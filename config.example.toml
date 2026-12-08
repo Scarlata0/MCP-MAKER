@@ -1,0 +1,24 @@
+# Modelo de config.toml: copia este archivo como config.toml o, mejor, usa
+#   python -m mcp_maker.tools ...
+# que lo crea y lo edita por ti. config.toml no se sube a git. No guarda secretos:
+# las claves de API van en .env.
+#
+# Sin config.toml: todas las webs y tools activas, lecturas sin preguntar y
+# escrituras con confirmación del usuario.
+
+[defaults]
+writes = "ask"                     # permiso por defecto de las escrituras: off | ask | auto
+
+# Una sección por web (el nombre es el de sites/<web>.py):
+#
+# [sites.letterboxd]
+# enabled = true                   # false: la web no se carga y no ocupa contexto
+# disabled_tools = ["get_diary"]   # tools que no se cargan
+# writes = "ask"                   # permiso de todas las escrituras de esta web
+# reviewed = "3f2a9c0b1d4e"        # huella del módulo aprobada (python -m mcp_maker.tools review)
+#
+# [sites.letterboxd.permissions]   # permiso por tool (gana a writes)
+# rate_film = "auto"               # auto en una escritura exige que el módulo esté aprobado
+#
+# [sites.letterboxd.settings]      # valores para los SETTINGS que declara el módulo
+# language = "es"
