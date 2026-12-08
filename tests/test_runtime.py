@@ -21,7 +21,7 @@ SMOKE_TESTS = {"search": {"query": "x"}}
 
 async def search(ctx, query: str, limit: int = 5) -> list[dict]:
     """Busca cosas. Devuelve una lista."""
-    return [{"q": query, "limit": limit, "ctx": ctx}]
+    return [{"q": query, "limit": limit, "ctx": str(ctx)}]
 
 async def add_item(ctx, item_id: str) -> dict:
     """Añade un elemento (modifica datos)."""

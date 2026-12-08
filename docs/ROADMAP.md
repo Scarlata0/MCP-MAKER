@@ -46,8 +46,8 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
     lectura (fichas y perfiles públicos, `HEADLESS = False`), no compatible o reintentar más tarde.
     Decisión: aparcada; la primera web será Open Library (API pública y gratuita)
   - [x] 2026-12-08, Open Library: `sites/openlibrary.py` con la API oficial (`BROWSER = False`),
-        14 tools de lectura (8 básicas + 6 consultas complejas) y doctor 14 OK. Falta usarlas
-        desde Claude Code tras reiniciarlo para cerrar la 1.0
+        14 tools de lectura (8 básicas + 6 consultas complejas) y doctor 14 OK (PR #9,
+        fusionada). Falta usarlas desde Claude Code tras reiniciarlo para cerrar la 1.0
   - [x] Lo aprendido: el explorador detecta el reto de Cloudflare por la marca del HTML
         (`_cf_chl_opt`, independiente del idioma) y `launch_context` distingue "falta
         Chromium" de "perfil en uso"
@@ -61,6 +61,8 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
         la regla 7 ("no eludir de forma automática; el usuario puede resolverlo a mano") si el
         usuario lo aprueba
   - [ ] Avisar al arrancar el explorador si falta Chromium
+- [x] `MIN_INTERVAL_S` también entre las peticiones internas de una misma llamada (las tools
+      compuestas de Open Library hacían hasta 6 seguidas)
 
 ## 🏁 Versión 1.0
 La 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con

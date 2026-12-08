@@ -71,7 +71,9 @@ sesiones, sin intermediarios.
   - Registra cada función async pública como tool `<SITE>__<nombre>`, sin el parámetro `ctx`, con
     su docstring como descripción y anotaciones `readOnlyHint`/`destructiveHint` según `WRITE_TOOLS`.
   - Abre de forma perezosa un `BrowserContext` persistente por web y lo reutiliza.
-  - Aplica `MIN_INTERVAL_S` entre llamadas a la misma web.
+  - Aplica `MIN_INTERVAL_S` entre llamadas a la misma web y entre cada petición de
+    `ctx.request` dentro de una llamada (`ThrottledContext`; la primera petición de cada
+    llamada no espera porque la llamada ya esperó). El doctor usa el mismo limitador.
   - Valida cada módulo contra el contrato y convierte las excepciones en errores de tool
     legibles (a `SESSION_EXPIRED` le añade el comando de login). Nunca escribe en stdout.
 
