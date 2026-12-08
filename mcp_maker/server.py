@@ -19,6 +19,7 @@ from types import ModuleType
 
 import sites
 from mcp_maker import config, paths
+from mcp_maker.lint import lint_module
 from mcp_maker.runtime import configure_logging, create_server, merge_settings, validate_module
 
 log = logging.getLogger("mcp_maker")
@@ -43,7 +44,10 @@ def import_site(name: str) -> ModuleType:
 
 
 def load_sites(only: str | None = None) -> tuple[list[ModuleType], dict[str, str]]:
-    """Importa y valida los módulos de sites/. Devuelve (módulos válidos, {nombre: error})."""
+    """Importa, valida y analiza (`lint`) los módulos de sites/.
+
+    Devuelve (módulos válidos, {nombre: error}). Los avisos del análisis van a stderr.
+    """
     names = [only] if only else site_names()
     modules: list[ModuleType] = []
     problems: dict[str, str] = {}
@@ -54,8 +58,13 @@ def load_sites(only: str | None = None) -> tuple[list[ModuleType], dict[str, str
             problems[name] = f"no se pudo importar: {type(e).__name__}: {e}"
             continue
         errors = validate_module(module, prefix_tools=True)
+        report = lint_module(module)
+        for warning in report.warnings:
+            log.warning("sites/%s.py: %s", name, warning)
         if errors:
             problems[name] = "; ".join(errors)
+        elif report.errors:
+            problems[name] = "análisis estático: " + "; ".join(report.errors)
         elif module.SITE != name:
             problems[name] = f"SITE={module.SITE!r} debe coincidir con el nombre del archivo"
         else:

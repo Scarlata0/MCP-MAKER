@@ -16,6 +16,7 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 | `HEADLESS` | `bool` | no (def. `True`) | `False` si la web bloquea el modo headless |
 | `BROWSER` | `bool` | no (def. `True`) | `False` para módulos que solo usan una API: sin Chromium ni perfil; exige `LOGIN_URL = None` |
 | `SMOKE_TESTS` | `dict[str, dict]` | sí | Función de lectura → kwargs de ejemplo para `doctor` |
+| `READ_POST_TOOLS` | `set[str]` | no | Lecturas que la web hace por POST (GraphQL, buscadores). Sin estar aquí ni en `WRITE_TOOLS`, `lint` rechaza una función que envía POST/PUT/PATCH/DELETE |
 | `SETTINGS` | `dict[str, str \| int \| float \| bool]` | no | Preferencias del usuario con su valor por defecto (`{"language": "en"}`). El usuario las cambia con `python -m mcp_maker.tools settings <site> clave=valor` (en `config.toml`) y las funciones las leen en `ctx.settings["language"]`. Claves en `snake_case`; nunca secretos (las claves de API van en `.env`) |
 
 ## Funciones públicas (= tools)
@@ -35,10 +36,25 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 - Las escrituras (`WRITE_TOOLS`) piden confirmación al usuario por defecto (permiso `ask`, ver
   [ARQUITECTURA.md](ARQUITECTURA.md#política-de-tools-configtoml)): el docstring y los nombres
   de los parámetros deben bastar para que el usuario entienda qué va a aprobar.
+- Errores con categoría: el mensaje puede empezar por `SESSION_EXPIRED:`, `ANTIBOT:`,
+  `RATE_LIMITED:`, `NOT_FOUND:` o `INVALID_INPUT:`. El runtime añade una pista para el agente
+  (iniciar sesión, no reintentar, esperar…), la auditoría la registra y el doctor distingue
+  `SESION` y `ANTIBOT` de `ROTA`. Lo más cómodo es `runtime.check_http(fn, r.status,
+  headers=r.headers, body=texto, session=...)`, que detecta además los retos antibot (solo los
+  detecta: regla 7). Con `BROWSER = False`, `session=False` (un 401/403 es una clave rechazada).
 - Errores: `raise RuntimeError("<funcion>: <motivo>")`, con el código HTTP si aplica. Si la
   respuesta indica sesión caducada (redirección a login, 401/403), el mensaje debe empezar por
   `SESSION_EXPIRED:`.
 - Las funciones auxiliares empiezan por `_` (no se exponen).
+
+## Análisis estático (`python -m mcp_maker.lint`)
+
+El servidor, `call`, el doctor y `tools review` analizan el módulo sin ejecutarlo. Es un
+**error** (el módulo no se carga): `eval`, `exec`, `compile`, `__import__`, `importlib`,
+`subprocess`, `os.system`/`popen`, `pickle`, `marshal`, `ctypes`, y una función que envía
+POST/PUT/PATCH/DELETE (también a través de un auxiliar) sin estar en `WRITE_TOOLS` ni en
+`READ_POST_TOOLS`. Son **avisos**: URLs literales de otros dominios, `ctx.cookies()` fuera de
+un auxiliar `_csrf*` y cadenas con pinta de token.
 
 ## Autenticación y CSRF
 

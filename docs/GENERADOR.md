@@ -58,7 +58,9 @@ Antes de abrir el navegador:
 ## Fase 1: reconocimiento (webs sin API)
 
 1. Elige el id de la web (`SITE`): minúsculas ASCII, p. ej. `letterboxd`. Si ya existe
-   `sites/<site>.py`, léelo: se **actualiza**, no se reescribe.
+   `sites/<site>.py`, léelo: se **actualiza**, no se reescribe. Lee también
+   [PATRONES.md](PATRONES.md): lo aprendido con otras webs (autenticación, CSRF, errores
+   engañosos, antibot).
 2. Comprueba que la web es compatible: nada de banca, pagos ni dinero (regla 8). Si el
    explorador devuelve `warning` de captcha o antibot, **para**: no lo resuelvas ni lo eludas;
    informa al usuario de que la web no es compatible (regla 7).
@@ -142,16 +144,20 @@ Escribe `sites/<site>.py` siguiendo [CONTRATO_SITES.md](CONTRATO_SITES.md) al pi
 ## Fase 5: verificación
 
 1. `close_site`.
-2. `python -m mcp_maker.call <site> <función> ...` para cada lectura, con varios valores,
+2. `python -m mcp_maker.lint <site>`: sin errores (código prohibido, escrituras no declaradas).
+   Revisa los avisos (otros dominios, cookies, cadenas con pinta de secreto).
+3. `python -m mcp_maker.call <site> <función> ...` para cada lectura, con varios valores,
    incluidos casos límite (búsqueda sin resultados, id inexistente).
-3. `python -m mcp_maker.doctor <site>` hasta que todo salga `OK`. Si sale `SESION`, pide al
-   usuario que inicie sesión.
-4. Las escrituras no se ejecutan con `call`: indica al usuario cómo probarlas como tools MCP.
+4. `python -m mcp_maker.doctor <site>` hasta que todo salga `OK`. Si sale `SESION`, pide al
+   usuario que inicie sesión; si sale `ANTIBOT`, para (regla 7).
+5. Las escrituras no se ejecutan con `call`: indica al usuario cómo probarlas como tools MCP.
    Por defecto el servidor le pide confirmación en cada escritura (permiso `ask`). Si quiere
    que alguna se ejecute sin preguntar, que lo haga él en su consola:
    `python -m mcp_maker.tools permission <site> <tool> auto`. Tú nunca cambias permisos ni
    editas `config.toml`.
-5. Corrige y repite. Si algo no se puede resolver, explícalo en vez de inventar.
+6. Corrige y repite. **Puerta dura:** una tool que no pasa la verificación no se entrega como si
+   funcionara: o se arregla, o se quita del módulo, o se le dice al usuario con claridad que
+   está rota y por qué. Si algo no se puede resolver, explícalo en vez de inventar.
 
 ## Fase 6: informe al usuario
 
@@ -163,6 +169,14 @@ Escribe `sites/<site>.py` siguiendo [CONTRATO_SITES.md](CONTRATO_SITES.md) al pi
 - Cómo adaptar la web a su gusto: `python -m mcp_maker.tools list <site>` (estado y permisos),
   `disable <site> <tool>` para las que no vaya a usar y `settings <site>` si el módulo tiene
   `SETTINGS`.
+
+## Fase 7: lo aprendido
+
+Antes de terminar, pregúntate qué has aprendido de esta web que no esté en
+[PATRONES.md](PATRONES.md) (un patrón de autenticación, un error engañoso, una forma de
+paginar, una ruta con antibot) y añádelo allí en el mismo commit que el módulo. Díselo al
+usuario aunque sea "nada nuevo". Solo patrones generales: nunca datos de su cuenta. Si lo que
+has encontrado es un fallo o una carencia de MCP-MAKER, va a `docs/ROADMAP.md`.
 
 ## Reparación (`/fix-site`)
 

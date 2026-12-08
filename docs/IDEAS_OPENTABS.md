@@ -123,6 +123,38 @@ Prioridad: **A** = hecha en este cambio; **B** = siguiente; **C** = a estudiar; 
   convertiría el agente en un piloto del navegador con tus sesiones, contra el espíritu de la
   regla 4 (solo funciones fijas y revisadas).
 
+## Aportaciones de la segunda propuesta (PR #13)
+
+Otra sesión hizo el mismo análisis, mirando también el código de OpenTabs. Se cerró la PR #13
+sin fusionarla, porque su contenido se integra aquí. Lo que añade:
+
+- **Comprobado en el código de OpenTabs:**
+  - Las tools en `off` **se siguen listando** con el prefijo `[Disabled]`, así que no ahorran
+    tokens. Aquí no se registran.
+  - `ask` no usa la elicitation de MCP, sino un diálogo de la extensión.
+  - `plugin_mark_reviewed` lo llama el propio agente.
+  - Tienen telemetría anónima activada por defecto y comprueban actualizaciones en npm cada 30
+    minutos.
+  - Sus tools de navegador incluyen `browser_execute_script` y la lectura de cookies sobre
+    cualquier pestaña.
+- **Coste en contexto medido:** las 14 tools de Open Library ocupan unos 10.800 caracteres
+  (unos 2.700 tokens, ~190 por tool). Con 10 webs de 10 tools serían ~19.000 tokens en cada
+  conversación.
+- **Claude Code** admite la elicitation según su documentación. Hay incidencias abiertas de que
+  Claude Desktop no la muestra a servidores stdio. Por eso `ask` falla cerrado.
+- **Ideas nuevas, ya implementadas:**
+  - **Errores con categoría** (`SESSION_EXPIRED:`, `ANTIBOT:`, `RATE_LIMITED:`, `NOT_FOUND:`,
+    `INVALID_INPUT:`): el runtime añade una pista, la auditoría la guarda y el doctor tiene el
+    estado `ANTIBOT`. `runtime.check_http` detecta los retos antibot (reaprovecha la detección
+    de la rama `antibot-humano` (PR #12), sin su modo sigiloso, que va contra la regla 7).
+  - **Análisis estático** (`mcp_maker/lint.py`): código prohibido y escrituras no declaradas
+    son errores; otros dominios, cookies fuera de `_csrf*` y cadenas con pinta de secreto son
+    avisos. Se aplica al cargar, en el doctor, en `call` y en `tools review`.
+  - **Base de conocimiento** ([PATRONES.md](PATRONES.md)) con la fase 7 "lo aprendido" y la
+    "puerta dura" de verificación en `GENERADOR.md`.
+- **Pendiente (P3):** varias cuentas por web (`profiles/<site>@<cuenta>`, con un parámetro
+  `account` que solo aparezca si hay más de una cuenta), ya en las ideas del ROADMAP.
+
 ## Recomendación
 
 1. **Hecho en este cambio:** ideas 1 a 5. Es la base para que el servidor se adapte al usuario

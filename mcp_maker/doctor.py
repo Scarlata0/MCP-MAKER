@@ -8,11 +8,14 @@ web y clasifica el resultado:
 - OK: no lanza excepción y devuelve algo no vacío.
 - SESION: sesión caducada (`SESSION_EXPIRED`); hay que volver a iniciar sesión, no es un fallo
   del módulo.
+- ANTIBOT: la web muestra un reto antibot (`ANTIBOT`); no es un fallo del módulo y MCP-MAKER no
+  lo elude (regla 7): avisar al usuario.
 - VACIO: no falla pero no devuelve nada; probablemente cambió la web.
 - ROTA: lanza una excepción; probablemente cambió la web → regrabar la tarea y regenerar.
 - INVALIDO: el módulo no se puede cargar o no cumple el contrato.
 
-Código de salida: 0 si todo está OK, 2 si solo hay sesiones caducadas, 1 en cualquier otro caso.
+Código de salida: 0 si todo está OK, 2 si solo hay sesiones caducadas o retos antibot (acción
+del usuario, no del código), 1 en cualquier otro caso.
 Las funciones de escritura nunca se ejecutan.
 """
 
@@ -29,6 +32,7 @@ from typing import Any
 
 from mcp_maker import paths
 from mcp_maker.runtime import (
+    ANTIBOT as ANTIBOT_PREFIX,
     SESSION_EXPIRED,
     BrowserPool,
     RateLimiter,
@@ -40,6 +44,7 @@ from mcp_maker.runtime import (
 )
 
 OK, SESSION, EMPTY, BROKEN, INVALID = "OK", "SESION", "VACIO", "ROTA", "INVALIDO"
+ANTIBOT = "ANTIBOT"
 DEFAULT_TIMEOUT_S = 60.0
 
 
@@ -98,7 +103,12 @@ async def check_module(
             continue
         except Exception as e:
             msg = error_message(e)
-            status = SESSION if msg.startswith(SESSION_EXPIRED) else BROKEN
+            if msg.startswith(SESSION_EXPIRED):
+                status = SESSION
+            elif msg.startswith(ANTIBOT_PREFIX):
+                status = ANTIBOT
+            else:
+                status = BROKEN
             results.append(Result(site, fname, status, msg, time.monotonic() - started))
             continue
         elapsed = time.monotonic() - started
@@ -121,7 +131,7 @@ def exit_code(results: list[Result]) -> int:
     statuses = {r.status for r in results}
     if statuses <= {OK}:
         return 0
-    if statuses <= {OK, SESSION}:
+    if statuses <= {OK, SESSION, ANTIBOT}:
         return 2
     return 1
 
@@ -136,6 +146,9 @@ def print_report(results: list[Result], untested: dict[str, list[str]], out=sys.
         print(f"  [{r.status:<8}] {r.function}{time_txt}: {r.detail}", file=out)
         if r.status == SESSION:
             print(f"             → inicia sesión: python -m mcp_maker.login {r.site}", file=out)
+        elif r.status == ANTIBOT:
+            print("             → la web pide verificación humana: no se elude (regla 7); "
+                  "documenta la tool como no compatible o espera y vuelve a probar", file=out)
     for site, funcs in untested.items():
         if funcs:
             print(f"  aviso {site}: sin SMOKE_TESTS para {', '.join(funcs)}", file=out)

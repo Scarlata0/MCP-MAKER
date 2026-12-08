@@ -16,7 +16,8 @@ Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-si
 `sites/openlibrary.py` (API oficial, 14 lecturas, doctor OK), usada desde Claude Code en el PC
 del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de OpenTabs,
 [docs/IDEAS_OPENTABS.md](docs/IDEAS_OPENTABS.md)): `config.toml` con webs y tools activas,
-permisos `off`/`ask`/`auto`, ajustes por web y auditoría. Siguiente paso: la Fase 4, servidor
+permisos `off`/`ask`/`auto`, ajustes por web y auditoría; errores con categoría (`ANTIBOT`…),
+análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Siguiente paso: la Fase 4, servidor
 en una máquina virtual.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -67,6 +68,7 @@ mcp-maker/
 │   ├── CONTRATO_SITES.md   ← formato de módulos de web y de capturas
 │   ├── GENERADOR.md        ← procedimiento: explorar → proponer → generar → verificar
 │   ├── IDEAS_OPENTABS.md   ← qué se adapta de OpenTabs y qué no
+│   ├── PATRONES.md         ← lo aprendido de cada web (autenticación, errores, antibot)
 │   └── ROADMAP.md
 ├── mcp_maker/
 │   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
@@ -78,6 +80,7 @@ mcp-maker/
 │   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
 │   ├── config.py           ← config.toml: webs/tools activas, permisos, ajustes, auditoría
 │   ├── tools.py            ← CLI para editar config.toml (list, enable, permission, ...)
+│   ├── lint.py             ← análisis estático de sites/ (código prohibido, escrituras ocultas)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
 │   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
 ├── sites/                  ← un módulo por web; _template.py (navegador) y _template_api.py (API)
@@ -107,7 +110,8 @@ python -m mcp_maker.explorer                # servidor MCP de exploración (lo a
 python -m mcp_maker.server                  # servidor MCP principal (stdio)
 python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
 python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
-python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión caducada, 1 rota)
+python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión/antibot, 1 rota)
+python -m mcp_maker.lint [site]             # análisis estático de los módulos (salida 1 si hay errores)
 python -m mcp_maker.tools list|enable|disable|permission|review|settings|log   # config.toml
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
@@ -176,6 +180,8 @@ para `profiles/` y `captures/`).
   cookies), así que `runtime.launch_context` lo garantiza con un bloqueo del sistema operativo
   en `profiles/<site>.lock`. Abrir perfiles siempre a través de `launch_context`.
 - Usar `context.request` (comparte cookies con el contexto del navegador) en lugar de `httpx`.
+- Errores HTTP en los módulos: `runtime.check_http` (categorías y detección de antibot). Las
+  marcas de reto (`CHALLENGE_*_HINTS`) viven en `runtime.py` y las comparte el explorador.
 - Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
   cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
