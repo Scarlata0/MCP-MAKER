@@ -23,7 +23,7 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
       errores legibles sin el "Call log" de Playwright
 - [x] Tests del runtime, grabador, doctor y de extremo a extremo con Chromium
 
-## Fase 3: Generación autónoma
+## Fase 3: Generación autónoma ✅
 - [x] `mcp_maker/explorer.py`: servidor MCP con el que Claude Code navega la web con el perfil
       del usuario (snapshot con referencias, clic, escribir, peticiones de red, GET de prueba);
       bloquea las escrituras hasta `allow_mutations` y avisa de captchas
@@ -38,8 +38,8 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
       doctor
 - [ ] Preautorizar en `.claude/settings.json` las tools de solo navegación del explorador y
       `doctor`/`call` (decisión del usuario; `allow_mutations` siempre con confirmación)
-- [ ] **Primera web real de extremo a extremo** en el PC del usuario con `/new-site`
-      (← siguiente paso) y ajustar el explorador y el procedimiento con lo aprendido
+- [x] **Primera web real de extremo a extremo** en el PC del usuario con `/new-site`
+      y ajustar el explorador y el procedimiento con lo aprendido
   - 2026-12-08, Letterboxd: catálogo aprobado (8 lecturas + 3 escrituras), pero Cloudflare
     muestra su verificación anti-bot al Chromium del proyecto en búsqueda, reseñas, `/films/`
     filtrado y `/s/*` (escrituras). Sin módulo: pendiente decidir entre módulo parcial de solo
@@ -47,7 +47,21 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
     Decisión: aparcada; la primera web será Open Library (API pública y gratuita)
   - [x] 2026-12-08, Open Library: `sites/openlibrary.py` con la API oficial (`BROWSER = False`),
         14 tools de lectura (8 básicas + 6 consultas complejas) y doctor 14 OK (PR #9,
-        fusionada). Falta usarlas desde Claude Code tras reiniciarlo para cerrar la 1.0
+        fusionada)
+  - [x] 2026-12-08, usadas desde Claude Code en el PC del usuario ("busca libros parecidos a
+        Dune y dime cuáles puedo leer gratis"): Claude Code eligió solo las tools
+        `openlibrary__*`. Lo aprendido y corregido:
+    - El modelo escribió de memoria un work_id equivocado. Los docstrings de las tools que
+      reciben un id dicen ahora de qué tool sale (`search_books`, `search_authors`)
+    - `find_similar_books` daba "ciencia ficción premiada" en vez de libros parecidos: los
+      temas genéricos (ciencia ficción, premio Hugo...) ya no entran en la búsqueda si hay
+      temas concretos, pesan poco y no bastan por sí solos; los temas raros pesan más
+    - `find_free_ebooks` buscaba cualquiera de las palabras (Shakespeare para "space viking"):
+      ahora exige todas, y si texto y tema juntos no dan nada repite sin el tema
+    - "Gratis" no es "dominio público": cada resultado lleva `access` (lectura libre con
+      dominio público o licencia abierta, préstamo con cuenta, solo discapacidad lectora)
+    - El servidor carga los `sites/` de la rama activa: para usar una web hay que estar en
+      una rama que tenga su módulo
   - [x] Lo aprendido: el explorador detecta el reto de Cloudflare por la marca del HTML
         (`_cf_chl_opt`, independiente del idioma) y `launch_context` distingue "falta
         Chromium" de "perfil en uso"
@@ -86,8 +100,9 @@ cada usuario sin servicios externos ni tocar el código de las webs.
       solo con un perfil de Chrome dedicado, nunca el principal (ver riesgos en IDEAS_OPENTABS.md)
 - [ ] El exportador (Fase 5) usa `ToolPolicy` con un `config.toml` propio del servidor exportado
 
-## 🏁 Versión 1.0
-La 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con
+## 🏁 Versión 1.0 ✅ (2026-12-08)
+Cerrada con Open Library: generada con `/new-site`, verificada con el doctor y usada desde
+Claude Code en el PC del usuario. La condición era que la 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con
 `/new-site`, verificada con el doctor y usada desde Claude Code en el PC del usuario.
 
 ## Fase 4: Servidor en una máquina virtual (siguiente paso tras la 1.0)

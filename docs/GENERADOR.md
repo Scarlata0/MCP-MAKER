@@ -126,7 +126,13 @@ Escribe `sites/<site>.py` siguiendo [CONTRATO_SITES.md](CONTRATO_SITES.md) al pi
 (referencia: `sites/_template.py`):
 - Una función async por tool, con `ctx` primero, type hints y docstring en español que diga qué
   hace y qué devuelve (es lo que lee el agente).
-- Respuestas filtradas: solo campos útiles, con nombres claros.
+- Si una tool recibe un id de la web (work_id, user_id...), su docstring dice de qué tool sale
+  ("obtén el id con `search_x`; no lo escribas de memoria"): el agente tiende a inventarlos.
+- Respuestas filtradas: solo campos útiles, con nombres claros. Si un campo admite matices que
+  el agente puede confundir (gratis frente a dominio público, préstamo frente a lectura libre),
+  devuelve también una etiqueta legible.
+- Búsquedas de texto: exige todas las palabras salvo que la API ya lo haga, y comprueba que las
+  combinaciones de filtros no dejan la respuesta vacía sin motivo.
 - `WRITE_TOOLS` con todas las escrituras, `MIN_INTERVAL_S` (≥ 1 s salvo motivo),
   `SMOKE_TESTS` con argumentos de ejemplo estables y **solo de lectura**.
 - Errores con `RuntimeError("<funcion>: <motivo>")`; sesión caducada con

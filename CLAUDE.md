@@ -12,11 +12,12 @@ solo en el PC del usuario.
 ## Estado actual
 
 Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-site`, `/add-tool`,
-`/fix-site`) implementados y con tests. Adaptación al usuario (ideas de OpenTabs,
+`/fix-site`) implementados y con tests. Primera web real generada con `/new-site`:
+`sites/openlibrary.py` (API oficial, 14 lecturas, doctor OK), usada desde Claude Code en el PC
+del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de OpenTabs,
 [docs/IDEAS_OPENTABS.md](docs/IDEAS_OPENTABS.md)): `config.toml` con webs y tools activas,
-permisos `off`/`ask`/`auto`, ajustes por web y auditoría. Primera web real generada con `/new-site`:
-`sites/openlibrary.py` (API oficial, 14 lecturas, doctor OK). Siguiente paso: usar sus tools
-desde Claude Code en el PC del usuario; con eso se cierra la 1.0. Después, la Fase 4: servidor en una máquina virtual.
+permisos `off`/`ask`/`auto`, ajustes por web y auditoría. Siguiente paso: la Fase 4, servidor
+en una máquina virtual.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
