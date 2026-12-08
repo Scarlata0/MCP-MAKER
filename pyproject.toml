@@ -28,3 +28,4 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["tests"]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Use `streamable_http_client` instead:DeprecationWarning"]

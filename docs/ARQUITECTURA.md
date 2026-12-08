@@ -79,6 +79,15 @@ sesiones, sin intermediarios.
   - Aplica una `ToolPolicy` (ver abajo). La de por defecto lo expone todo sin preguntar; el
     servidor principal usa `ConfigPolicy` (`mcp_maker/config.py`), que lee `config.toml`.
 
+### Transporte HTTP y puente (Fase 4)
+- `python -m mcp_maker.server --http` sirve el mismo servidor por Streamable HTTP en `/mcp`
+  (uvicorn). Un middleware ASGI exige `Authorization: Bearer <MCP_MAKER_TOKEN>` en cada petición;
+  sin token válido el servidor no arranca. Por defecto escucha en `127.0.0.1`; `--host` lo
+  expone en la red privada de una VM ([VM.md](VM.md)).
+- `python -m mcp_maker.bridge <url>` es un servidor stdio que reenvía `list_tools`, `call_tool`
+  y las confirmaciones (elicitation) a un servidor remoto, para clientes que solo lanzan
+  servidores locales (Claude Desktop).
+
 ### Política de tools (`config.toml`)
 Idea tomada de OpenTabs (ver [IDEAS_OPENTABS.md](IDEAS_OPENTABS.md)): que el servidor se adapte a
 cada usuario sin tocar el código de las webs. `config.toml` (en `.gitignore`, sin secretos) lo
@@ -124,12 +133,30 @@ Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores po
 - Código de salida: 0 todo OK, 2 solo sesiones caducadas, 1 algún fallo.
 
 ### 6. Exportador (`mcp_maker/export.py`)
-- Genera `exports/<site>/`: un servidor MCP independiente para una sola web, que funciona sin
-  el repo ni MCP-MAKER instalado.
-- Copia `mcp_maker/runtime.py` (por eso el núcleo del runtime no puede importar nada más de
-  `mcp_maker`) junto con el módulo de la web, y añade `login.py`, `pyproject.toml` y `README.md`.
+- `python -m mcp_maker.export <site> [--out DIR] [--force]` genera `exports/<site>/`: un
+  servidor MCP independiente para una sola web, que funciona sin el repo ni MCP-MAKER instalado
+  (solo `mcp<2` y `playwright`).
+- Antes valida el módulo con `validate_module(module, prefix_tools=False)` y rechaza los que
+  importan `mcp_maker` o `sites` (no serían autocontenidos).
+- Contenido: `mcp_runtime.py` (copia literal de `mcp_maker/runtime.py`; por eso el núcleo del
+  runtime no puede importar nada más de `mcp_maker`), `site_module.py` (copia literal del
+  módulo), `server.py` (cabecera con versión de MCP-MAKER y fecha), `login.py`,
+  `pyproject.toml` + `requirements.txt`, `README.md` (instalación en Windows, login, registro en
+  Claude Code y Claude Desktop, lista de tools), `config.example.toml`, `.gitignore` y la marca
+  `.mcp-maker-export`. No copia nada de `profiles/`, `captures/`, `.env`, `logs/` ni
+  `config.toml` del repo.
 - Las tools se exponen sin el prefijo `<site>__`, porque el cliente ya las agrupa por servidor.
+  Mantiene anotaciones, rate limiting y logs a stderr: es el mismo runtime.
 - El perfil se configura con `MCP_PROFILE_DIR` (por defecto, `profile/` junto al servidor).
+  `server.py` carga `.env` junto a él con un lector mínimo propio (sin `python-dotenv`).
+- Política: `server.py` define su propia `ToolPolicy`, que lee un `config.toml` opcional junto
+  al servidor (`disabled_tools`, `[defaults] writes`, `[permissions]`, `[settings]`), editado
+  a mano. Por defecto, lecturas `auto` y escrituras `ask`, como el principal; si el archivo no es
+  válido, avisa en stderr y usa los valores por defecto. Sin huella (`reviewed`), CLI ni
+  auditoría: el servidor exportado es de quien lo instala.
+- Es una copia congelada: para recibir mejoras se vuelve a exportar. `--force` solo reescribe
+  los archivos generados, y solo en una carpeta con la marca de export; nunca borra `profile/`,
+  `.env` ni `config.toml`.
 
 ## Decisiones de diseño
 
@@ -143,6 +170,7 @@ Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores po
 | API interna primero, DOM como respaldo | Los endpoints JSON son rápidos y estables; los selectores del DOM son frágiles |
 | El modelo explora y propone; el usuario revisa | El usuario no programa ni graba: su trabajo es decidir qué tools quiere. Etiquetar cada tarea (`set_task`) permite saber qué peticiones corresponden a qué función |
 | Escrituras bloqueadas al explorar | Explorar no debe modificar la cuenta del usuario sin su permiso explícito |
+| VM local con HTTP + token en vez de servidor en la nube | Las sesiones siguen en el PC del usuario y las webs no ven una IP de centro de datos (menos captchas) |
 | Permisos en el servidor (`ask` con elicitation) además de `destructiveHint` | El cliente puede tener las tools preautorizadas; la confirmación del servidor no depende de cómo esté configurado, y el usuario decide por tool y por web |
 | Lo desactivado no se registra (en vez de devolver error) | Cada tool registrada ocupa contexto del agente aunque no se use |
 | Export autocontenido (copia el núcleo) en vez de depender del paquete | El servidor exportado sigue funcionando aunque MCP-MAKER cambie o no esté instalado; a cambio, no recibe mejoras salvo que se vuelva a exportar |

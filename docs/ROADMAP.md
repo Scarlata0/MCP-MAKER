@@ -105,55 +105,71 @@ cada usuario sin servicios externos ni tocar el código de las webs.
       (`remove_tool`/`add_tool` + notificación `tools/list_changed`)
 - [ ] (A estudiar) Modo "Chrome del usuario" vía CDP como alternativa a los perfiles aislados:
       solo con un perfil de Chrome dedicado, nunca el principal (ver riesgos en IDEAS_OPENTABS.md)
-- [ ] El exportador (Fase 5) usa `ToolPolicy` con un `config.toml` propio del servidor exportado
+- [x] El exportador (Fase 5) usa `ToolPolicy` con un `config.toml` propio del servidor exportado
 
 ## 🏁 Versión 1.0 ✅ (2026-12-08)
 Cerrada con Open Library: generada con `/new-site`, verificada con el doctor y usada desde
 Claude Code en el PC del usuario. La condición era que la 1.0 queda cerrada cuando las fases 0 a 3 estén completas: al menos una web real generada con
 `/new-site`, verificada con el doctor y usada desde Claude Code en el PC del usuario.
 
-## Fase 4: Servidor en una máquina virtual (siguiente paso tras la 1.0)
+## Fase 4: Servidor en una máquina virtual ✅ (2026-12-08, falta probarla en el PC del usuario)
 Objetivo: que Chromium, los perfiles con las sesiones y el servidor de tools vivan en una VM
 local, aislados del Windows del usuario, siempre disponibles y sin abrir ventanas en su
 escritorio; los clientes (Claude Code en el PC u otros equipos) se conectan por red.
+Guía: [VM.md](VM.md).
 
-- [ ] Transporte HTTP en el servidor principal: `python -m mcp_maker.server --http [--host H]
-      [--port P]` con FastMCP `streamable-http`; stdio sigue siendo el modo por defecto
-- [ ] **Autenticación obligatoria** en modo HTTP: token en `MCP_MAKER_TOKEN` (cabecera
-      `Authorization: Bearer`); el servidor se niega a arrancar sin token y por defecto solo
-      escucha en `127.0.0.1` (exponerlo en otra interfaz exige indicarlo de forma explícita)
-- [ ] Todo dentro de la VM (repositorio, `.venv`, Claude Code, `profiles/`, `captures/`): la
-      generación con `/new-site` se hace en la VM y desde fuera solo se expone el servidor de
-      tools
-- [ ] Guía `docs/VM.md`: VM con Hyper-V (Windows Pro) o VirtualBox, red privada solo entre el PC
-      y la VM (nunca expuesta a la LAN ni a internet), instalación, login en las webs desde la
-      consola de la VM o escritorio remoto, arranque automático del servidor
-- [ ] Conectar clientes: Claude Code con `claude mcp add --transport http mcp-maker
-      http://<ip-vm>:<puerto>/mcp --header "Authorization: Bearer ..."`; investigar la opción
-      para Claude Desktop (puente stdio→HTTP), cuyos conectores remotos esperan URLs públicas
-- [ ] Recomendar VM local y no en la nube: con IP de centro de datos muchas webs muestran
-      captchas (regla 7) y las sesiones dejarían de estar en el PC del usuario
-- [ ] Tests: el servidor HTTP rechaza peticiones sin token o con token incorrecto y lista las
-      mismas tools que en stdio
+- [x] Transporte HTTP en el servidor principal: `python -m mcp_maker.server --http [--host H]
+      [--port P]` (Streamable HTTP en `/mcp`, puerto 8765 por defecto); stdio sigue siendo el
+      modo por defecto
+- [x] **Autenticación obligatoria** en modo HTTP: token en `MCP_MAKER_TOKEN` (≥ 32 caracteres,
+      `--new-token` lo genera) en `Authorization: Bearer`, comparación de tiempo constante; sin
+      token no arranca; por defecto solo escucha en `127.0.0.1` y otra interfaz se pide con
+      `--host` (entonces se desactiva la protección DNS rebinding de FastMCP, que solo admite
+      `Host` locales)
+- [x] Todo dentro de la VM (repositorio, `.venv`, Claude Code, `profiles/`, `captures/`,
+      `config.toml`): documentado en `VM.md`
+- [x] Guía `docs/VM.md`: Hyper-V o VirtualBox, red privada PC ↔ VM, instalación, login desde la
+      consola o escritorio remoto, arranque automático con systemd y cortafuegos
+- [x] Conectar clientes: Claude Code con `claude mcp add --transport http ... --header`; Claude
+      Desktop con el puente propio `python -m mcp_maker.bridge <url>` (stdio → HTTP), que
+      reenvía también las confirmaciones (`ask`) y las rechaza si el cliente no las admite
+- [x] Recomendar VM local y no en la nube (captchas con IP de centro de datos, sesiones fuera
+      del PC)
+- [x] Tests (`tests/test_http.py`): 401 sin token o con token incorrecto, mismas tools que en
+      stdio arrancando el servidor real, confirmaciones por HTTP y a través del puente
+- [ ] Probar la guía en el PC del usuario (Hyper-V o VirtualBox) y ajustar lo que falle
+- [ ] (Si hace falta) TLS con un proxy inverso para redes que no sean la privada PC ↔ VM
 
-## Fase 5: Exportar servidores independientes
+## Fase 5: Exportar servidores independientes ✅ (salvo el `.mcpb` opcional)
 Objetivo: convertir `sites/<site>.py` en un servidor MCP propio que funcione fuera del repo
 (otro PC, otra carpeta, compartirlo) sin instalar MCP-MAKER.
 
-- [ ] `mcp_maker/export.py`: `python -m mcp_maker.export <site> [--out DIR]` genera `exports/<site>/`
-- [ ] Contenido del export:
-  - `server.py` autocontenido: copia de `runtime.py` + el módulo de la web, con una cabecera
-    que indique la versión de MCP-MAKER y la fecha de exportación
-  - `login.py` propio para iniciar sesión en el perfil del servidor exportado
-  - `pyproject.toml` solo con `mcp` (`<2`, mismas cotas que el principal) y `playwright`
-  - `README.md` con instalación (Windows) y registro en Claude Code / Claude Desktop
-- [ ] Tools **sin prefijo** de web (`search_film`, no `letterboxd__search_film`): el cliente ya
+- [x] `mcp_maker/export.py`: `python -m mcp_maker.export <site> [--out DIR] [--force]` genera
+      `exports/<site>/`. Valida el módulo (sin prefijo) y rechaza los que importan `mcp_maker` o
+      `sites`. Sin `--force` no toca una carpeta existente; con `--force` solo reescribe los
+      archivos generados de un export anterior (marca `.mcp-maker-export`) y nunca `profile/`,
+      `.env` ni `config.toml`
+- [x] Contenido del export:
+  - `mcp_runtime.py` (copia literal de `runtime.py`) + `site_module.py` (copia literal del
+    módulo) + `server.py`, con una cabecera que indica la versión de MCP-MAKER y la fecha de
+    exportación; carga `.env` con un lector propio (sin `python-dotenv`)
+  - `login.py` propio para iniciar sesión en el perfil del servidor exportado (en los módulos
+    de API dice que no hace falta)
+  - `pyproject.toml` y `requirements.txt` solo con `mcp` (`<2`, mismas cotas que el principal)
+    y `playwright`
+  - `README.md` con instalación (Windows), login, registro en Claude Code / Claude Desktop,
+    lista de tools y aviso de copia congelada; `config.example.toml` y `.gitignore`
+- [x] Tools **sin prefijo** de web (`search_film`, no `letterboxd__search_film`): el cliente ya
       añade el nombre del servidor (`mcp__letterboxd__search_film`), así que el prefijo sobra
-- [ ] Ruta del perfil configurable con `MCP_PROFILE_DIR` (por defecto, `profile/` junto al
+- [x] Ruta del perfil configurable con `MCP_PROFILE_DIR` (por defecto, `profile/` junto al
       servidor); el export no depende de `profiles/` del repo
-- [ ] El export mantiene las reglas del runtime: anotaciones `readOnlyHint`/`destructiveHint`,
-      rate limiting, logs a stderr y ningún secreto
-- [ ] Test: el servidor exportado arranca y lista las mismas tools que el principal (sin prefijo)
+- [x] El export mantiene las reglas del runtime: anotaciones `readOnlyHint`/`destructiveHint`,
+      rate limiting, logs a stderr y ningún secreto (solo copia los dos archivos de código)
+- [x] Política propia: `config.toml` opcional junto al servidor (`disabled_tools`,
+      `[defaults] writes`, `[permissions]`, `[settings]`), editado a mano; por defecto lecturas
+      `auto` y escrituras `ask`. Sin huella ni auditoría
+- [x] Test: el servidor exportado arranca aislado (sin el repo ni `mcp_maker` importables) y
+      lista las mismas tools que el principal, sin prefijo y con los mismos esquemas
 - [ ] (Opcional) Empaquetar como extensión `.mcpb` para Claude Desktop. Antes hay que investigar
       cómo resolver la descarga de Chromium que Playwright necesita aparte
 

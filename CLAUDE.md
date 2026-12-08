@@ -17,8 +17,11 @@ Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-si
 del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de OpenTabs,
 [docs/IDEAS_OPENTABS.md](docs/IDEAS_OPENTABS.md)): `config.toml` con webs y tools activas,
 permisos `off`/`ask`/`auto`, ajustes por web y auditoría; errores con categoría (`ANTIBOT`…),
-análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Siguiente paso: la Fase 4, servidor
-en una máquina virtual.
+análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Fase 4
+implementada: servidor por HTTP con token para una VM local ([docs/VM.md](docs/VM.md)) y puente
+stdio → HTTP para Claude Desktop; falta probarla en el PC del usuario. Fase 5 hecha:
+`mcp_maker.export` genera servidores MCP independientes de una web (falta solo el `.mcpb`
+opcional).
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -47,8 +50,11 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 6. **Login** (`mcp_maker/login.py`): el usuario inicia sesión a mano en el perfil; el modelo
    nunca maneja credenciales. **Grabador** (`mcp_maker/recorder.py`): grabación manual, plan B.
 7. **Exportador** (`mcp_maker/export.py`, Fase 5): convierte `sites/<site>.py` en un servidor MCP
-   independiente en `exports/<site>/`, copiando el núcleo `mcp_maker/runtime.py`. Por eso
-   `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`).
+   independiente en `exports/<site>/` (`mcp_runtime.py` + `site_module.py` + `server.py`,
+   `login.py`, README, dependencias), con tools sin prefijo, perfil en `profile/` o
+   `MCP_PROFILE_DIR` y un `config.toml` propio opcional. Copia el núcleo `mcp_maker/runtime.py`
+   tal cual: por eso `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`),
+   y un módulo de `sites/` no puede importar `mcp_maker` ni `sites` (el exportador lo rechaza).
 
 Detalle y decisiones de diseño: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
@@ -69,6 +75,7 @@ mcp-maker/
 │   ├── GENERADOR.md        ← procedimiento: explorar → proponer → generar → verificar
 │   ├── IDEAS_OPENTABS.md   ← qué se adapta de OpenTabs y qué no
 │   ├── PATRONES.md         ← lo aprendido de cada web (autenticación, errores, antibot)
+│   ├── VM.md               ← Fase 4: servidor en una VM local, token y clientes
 │   └── ROADMAP.md
 ├── mcp_maker/
 │   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
@@ -77,12 +84,14 @@ mcp-maker/
 │   ├── recorder.py         ← grabación manual (plan B) y saneado de capturas
 │   ├── login.py            ← login manual en profiles/<site>/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
-│   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio o HTTP con token)
+│   ├── bridge.py           ← puente stdio → HTTP (Claude Desktop contra la VM)
 │   ├── config.py           ← config.toml: webs/tools activas, permisos, ajustes, auditoría
 │   ├── tools.py            ← CLI para editar config.toml (list, enable, permission, ...)
 │   ├── lint.py             ← análisis estático de sites/ (código prohibido, escrituras ocultas)
 │   ├── call.py             ← ejecuta una función de lectura para verificarla
-│   └── doctor.py           ← ejecuta los SMOKE_TESTS (export.py: Fase 5, por implementar)
+│   ├── doctor.py           ← ejecuta los SMOKE_TESTS
+│   └── export.py           ← exporta una web como servidor MCP independiente (exports/<site>/)
 ├── sites/                  ← un módulo por web; _template.py (navegador) y _template_api.py (API)
 ├── .env.example            ← modelo de .env para claves de API (.env nunca se sube ni se lee)
 ├── config.example.toml     ← modelo de config.toml (config.toml: local, ignorado por git)
@@ -108,16 +117,17 @@ pip install -e ".[dev]" && playwright install chromium
 python -m mcp_maker.login <site> [url]      # el usuario inicia sesión a mano en el perfil
 python -m mcp_maker.explorer                # servidor MCP de exploración (lo arranca Claude Code)
 python -m mcp_maker.server                  # servidor MCP principal (stdio)
+python -m mcp_maker.server --http [--host H] [--port 8765]  # HTTP en /mcp; exige MCP_MAKER_TOKEN
+python -m mcp_maker.server --new-token      # genera un token para MCP_MAKER_TOKEN (.env)
+python -m mcp_maker.bridge <url>            # puente stdio → HTTP (token de MCP_MAKER_TOKEN)
 python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
 python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
 python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión/antibot, 1 rota)
 python -m mcp_maker.lint [site]             # análisis estático de los módulos (salida 1 si hay errores)
 python -m mcp_maker.tools list|enable|disable|permission|review|settings|log   # config.toml
+python -m mcp_maker.export <site> [--out DIR] [--force]   # servidor MCP independiente de una web
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
-
-Previstos: `python -m mcp_maker.server --http` con token (Fase 4, servidor en una VM, tras la
-1.0) y `python -m mcp_maker.export <site>` (Fase 5).
 
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
@@ -130,7 +140,8 @@ escritura y aprobar un módulo (`review`) exigen consola interactiva; además
 Claves de API: en `.env` (copiado de `.env.example`), que cargan el servidor, `call` y el
 doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
 
-Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
+Variables de entorno: `MCP_MAKER_TOKEN` (token del modo HTTP y del puente, en `.env`; nunca en
+el chat ni en git), `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
 de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
 para `profiles/` y `captures/`).
 
@@ -173,6 +184,9 @@ para `profiles/` y `captures/`).
 ## Trampas técnicas conocidas
 
 - **stdio:** el servidor MCP nunca escribe en stdout (rompe JSON-RPC). Todo log va a stderr.
+- **HTTP:** FastMCP activa la protección DNS rebinding solo si se crea con host local, y solo
+  admite `Host` locales; con `--host <ip>` `server.http_app` la desactiva (el token la
+  sustituye). El token se comprueba en un middleware ASGI propio (`BearerTokenMiddleware`).
 - Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: explorador,
   grabador, login, `call`, doctor y servidor no pueden usar el mismo `profiles/<site>`
   simultáneamente (`close_site` del explorador antes de `call`, `doctor` o `login`).

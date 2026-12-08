@@ -105,6 +105,30 @@ En Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
 }
 ```
 
+### Servidor en una máquina virtual
+
+Para que el navegador y tus sesiones vivan aislados en una VM de tu PC y Claude Code se conecte
+por red (con un token obligatorio), sigue [docs/VM.md](docs/VM.md):
+
+```powershell
+python -m mcp_maker.server --new-token                              # en la VM, va a su .env
+python -m mcp_maker.server --http --host 192.168.56.10 --port 8765  # en la VM
+```
+
+### Exportar una web como servidor independiente
+
+Para usar las tools de una web en otro PC o compartirlas sin instalar MCP-MAKER:
+
+```powershell
+python -m mcp_maker.export openlibrary
+```
+
+Crea `exports\openlibrary\` con su propio `server.py`, `login.py` y un `README.md` que explica
+cómo instalarlo y registrarlo en Claude Code o Claude Desktop. Las tools se llaman sin el
+prefijo de la web (`search_books`) y la sesión vive en `profile/` dentro de esa carpeta. Es una
+copia congelada: si mejoras el módulo, vuelve a exportarlo con `--force` (conserva `profile/`,
+`.env` y `config.toml`).
+
 ### Comprobar que todo sigue funcionando
 
 ```powershell
