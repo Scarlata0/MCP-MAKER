@@ -56,8 +56,19 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
   - [x] Modo "verificación a mano" (rama `antibot-humano`): el usuario resuelve el reto en la
         ventana o con `login`; `runtime.browser_fetch` y `fetch_get(via_browser=True)` piden
         desde la página; modo sigiloso (`MCP_STEALTH`, `MCP_BROWSER_CHANNEL`). La regla 7 queda
-        relajada solo en esa rama, que no se fusiona en `main`. Pendiente: probarlo con
-        Letterboxd en el PC del usuario
+        relajada solo en esa rama, que no se fusiona en `main`. Probado con Letterboxd
+        (ver abajo)
+  - [x] 2026-12-08, Letterboxd en la rama `antibot-humano` (`site/letterboxd`):
+        `sites/letterboxd.py` con 11 tools (8 lecturas + 3 escrituras). Con el modo sigiloso
+        y ventana visible (`HEADLESS = False`) las rutas que antes daban el reto cargan; sin
+        ventana Cloudflare sigue pidiendo verificación. Lecturas del HTML con extractores JS
+        fijos (`DOMParser`) dentro de la pestaña; escrituras por la API interna `/api/v0` de la
+        web con `X-CSRF-TOKEN`. Doctor 9 OK; escrituras probadas en la cuenta del usuario con
+        su permiso y deshechas
+  - Lo aprendido con Letterboxd: las rutas de escritura no se ven en el tráfico si el botón
+    es un componente React (el explorador no registra nada al pulsarlo); se sacaron de los
+    bundles JS estáticos y de los formularios de la página, sin enviar nada. Los formularios
+    HTML de la página pueden estar obsoletos (`/s/save-diary-entry` → 404)
   - [ ] Avisar al arrancar el explorador si falta Chromium
 
 ## 🏁 Versión 1.0

@@ -94,6 +94,10 @@ def test_report_mentions_login_and_repair():
     assert "regraba" in text and "sin SMOKE_TESTS para h" in text
 
 
-def test_run_without_sites(capsys):
+def test_run_without_sites(capsys, monkeypatch):
+    # no depende de las webs reales que haya en sites/
+    import mcp_maker.server
+
+    monkeypatch.setattr(mcp_maker.server, "load_sites", lambda site=None: ([], {}))
     assert asyncio.run(doctor.run(None)) == 0
     assert "No hay webs" in capsys.readouterr().out
