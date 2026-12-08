@@ -105,6 +105,16 @@ En Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
 }
 ```
 
+### Servidor en una máquina virtual
+
+Para que el navegador y tus sesiones vivan aislados en una VM de tu PC y Claude Code se conecte
+por red (con un token obligatorio), sigue [docs/VM.md](docs/VM.md):
+
+```powershell
+python -m mcp_maker.server --new-token                              # en la VM, va a su .env
+python -m mcp_maker.server --http --host 192.168.56.10 --port 8765  # en la VM
+```
+
 ### Comprobar que todo sigue funcionando
 
 ```powershell

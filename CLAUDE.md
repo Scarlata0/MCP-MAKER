@@ -17,8 +17,9 @@ Núcleo, robustez y generación autónoma (explorador, `call`, comandos `/new-si
 del usuario: **1.0 cerrada** (2026-12-08). Adaptación al usuario (ideas de OpenTabs,
 [docs/IDEAS_OPENTABS.md](docs/IDEAS_OPENTABS.md)): `config.toml` con webs y tools activas,
 permisos `off`/`ask`/`auto`, ajustes por web y auditoría; errores con categoría (`ANTIBOT`…),
-análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Siguiente paso: la Fase 4, servidor
-en una máquina virtual.
+análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.md`). Fase 4
+implementada: servidor por HTTP con token para una VM local ([docs/VM.md](docs/VM.md)) y puente
+stdio → HTTP para Claude Desktop; falta probarla en el PC del usuario.
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -69,6 +70,7 @@ mcp-maker/
 │   ├── GENERADOR.md        ← procedimiento: explorar → proponer → generar → verificar
 │   ├── IDEAS_OPENTABS.md   ← qué se adapta de OpenTabs y qué no
 │   ├── PATRONES.md         ← lo aprendido de cada web (autenticación, errores, antibot)
+│   ├── VM.md               ← Fase 4: servidor en una VM local, token y clientes
 │   └── ROADMAP.md
 ├── mcp_maker/
 │   ├── paths.py            ← rutas (profiles/, captures/) y validación del id de web
@@ -77,7 +79,8 @@ mcp-maker/
 │   ├── recorder.py         ← grabación manual (plan B) y saneado de capturas
 │   ├── login.py            ← login manual en profiles/<site>/
 │   ├── runtime.py          ← núcleo autocontenido: validación, tools, navegador, rate limit
-│   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio)
+│   ├── server.py           ← carga sites/ y arranca el servidor MCP (stdio o HTTP con token)
+│   ├── bridge.py           ← puente stdio → HTTP (Claude Desktop contra la VM)
 │   ├── config.py           ← config.toml: webs/tools activas, permisos, ajustes, auditoría
 │   ├── tools.py            ← CLI para editar config.toml (list, enable, permission, ...)
 │   ├── lint.py             ← análisis estático de sites/ (código prohibido, escrituras ocultas)
@@ -108,6 +111,9 @@ pip install -e ".[dev]" && playwright install chromium
 python -m mcp_maker.login <site> [url]      # el usuario inicia sesión a mano en el perfil
 python -m mcp_maker.explorer                # servidor MCP de exploración (lo arranca Claude Code)
 python -m mcp_maker.server                  # servidor MCP principal (stdio)
+python -m mcp_maker.server --http [--host H] [--port 8765]  # HTTP en /mcp; exige MCP_MAKER_TOKEN
+python -m mcp_maker.server --new-token      # genera un token para MCP_MAKER_TOKEN (.env)
+python -m mcp_maker.bridge <url>            # puente stdio → HTTP (token de MCP_MAKER_TOKEN)
 python -m mcp_maker.call <site> <fn> k=v    # ejecuta una función de lectura del módulo
 python -m mcp_maker.recorder <site> <url>   # grabación manual (plan B)
 python -m mcp_maker.doctor [site]           # smoke tests (salida 0 ok, 2 solo sesión/antibot, 1 rota)
@@ -116,8 +122,7 @@ python -m mcp_maker.tools list|enable|disable|permission|review|settings|log   #
 pytest                                      # los tests e2e se omiten si no hay Chromium
 ```
 
-Previstos: `python -m mcp_maker.server --http` con token (Fase 4, servidor en una VM, tras la
-1.0) y `python -m mcp_maker.export <site>` (Fase 5).
+Previsto: `python -m mcp_maker.export <site>` (Fase 5).
 
 Comandos de Claude Code: `/new-site <url> [notas]`, `/add-tool <site> <qué>`, `/fix-site <site>`.
 Claude Code debe arrancarse desde la consola con el entorno virtual activado, para que el
@@ -130,7 +135,8 @@ escritura y aprobar un módulo (`review`) exigen consola interactiva; además
 Claves de API: en `.env` (copiado de `.env.example`), que cargan el servidor, `call` y el
 doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
 
-Variables de entorno: `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
+Variables de entorno: `MCP_MAKER_TOKEN` (token del modo HTTP y del puente, en `.env`; nunca en
+el chat ni en git), `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
 de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
 para `profiles/` y `captures/`).
 
@@ -173,6 +179,9 @@ para `profiles/` y `captures/`).
 ## Trampas técnicas conocidas
 
 - **stdio:** el servidor MCP nunca escribe en stdout (rompe JSON-RPC). Todo log va a stderr.
+- **HTTP:** FastMCP activa la protección DNS rebinding solo si se crea con host local, y solo
+  admite `Host` locales; con `--host <ip>` `server.http_app` la desactiva (el token la
+  sustituye). El token se comprueba en un middleware ASGI propio (`BearerTokenMiddleware`).
 - Un perfil persistente de Chromium **solo lo puede abrir un proceso a la vez**: explorador,
   grabador, login, `call`, doctor y servidor no pueden usar el mismo `profiles/<site>`
   simultáneamente (`close_site` del explorador antes de `call`, `doctor` o `login`).

@@ -79,6 +79,15 @@ sesiones, sin intermediarios.
   - Aplica una `ToolPolicy` (ver abajo). La de por defecto lo expone todo sin preguntar; el
     servidor principal usa `ConfigPolicy` (`mcp_maker/config.py`), que lee `config.toml`.
 
+### Transporte HTTP y puente (Fase 4)
+- `python -m mcp_maker.server --http` sirve el mismo servidor por Streamable HTTP en `/mcp`
+  (uvicorn). Un middleware ASGI exige `Authorization: Bearer <MCP_MAKER_TOKEN>` en cada petición;
+  sin token válido el servidor no arranca. Por defecto escucha en `127.0.0.1`; `--host` lo
+  expone en la red privada de una VM ([VM.md](VM.md)).
+- `python -m mcp_maker.bridge <url>` es un servidor stdio que reenvía `list_tools`, `call_tool`
+  y las confirmaciones (elicitation) a un servidor remoto, para clientes que solo lanzan
+  servidores locales (Claude Desktop).
+
 ### Política de tools (`config.toml`)
 Idea tomada de OpenTabs (ver [IDEAS_OPENTABS.md](IDEAS_OPENTABS.md)): que el servidor se adapte a
 cada usuario sin tocar el código de las webs. `config.toml` (en `.gitignore`, sin secretos) lo
@@ -143,6 +152,7 @@ Si `config.toml` no es válido, el servidor avisa en stderr y usa los valores po
 | API interna primero, DOM como respaldo | Los endpoints JSON son rápidos y estables; los selectores del DOM son frágiles |
 | El modelo explora y propone; el usuario revisa | El usuario no programa ni graba: su trabajo es decidir qué tools quiere. Etiquetar cada tarea (`set_task`) permite saber qué peticiones corresponden a qué función |
 | Escrituras bloqueadas al explorar | Explorar no debe modificar la cuenta del usuario sin su permiso explícito |
+| VM local con HTTP + token en vez de servidor en la nube | Las sesiones siguen en el PC del usuario y las webs no ven una IP de centro de datos (menos captchas) |
 | Permisos en el servidor (`ask` con elicitation) además de `destructiveHint` | El cliente puede tener las tools preautorizadas; la confirmación del servidor no depende de cómo esté configurado, y el usuario decide por tool y por web |
 | Lo desactivado no se registra (en vez de devolver error) | Cada tool registrada ocupa contexto del agente aunque no se use |
 | Export autocontenido (copia el núcleo) en vez de depender del paquete | El servidor exportado sigue funcionando aunque MCP-MAKER cambie o no esté instalado; a cambio, no recibe mejoras salvo que se vuelva a exportar |
