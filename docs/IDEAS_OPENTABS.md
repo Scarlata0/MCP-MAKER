@@ -146,7 +146,8 @@ sin fusionarla, porque su contenido se integra aquí. Lo que añade:
   - **Errores con categoría** (`SESSION_EXPIRED:`, `ANTIBOT:`, `RATE_LIMITED:`, `NOT_FOUND:`,
     `INVALID_INPUT:`): el runtime añade una pista, la auditoría la guarda y el doctor tiene el
     estado `ANTIBOT`. `runtime.check_http` detecta los retos antibot (reaprovecha la detección
-    de la rama `antibot-humano` (PR #12), sin su modo sigiloso, que va contra la regla 7).
+    de la rama `antibot-humano` (PR #12); después el usuario decidió fusionar también la rama
+    entera, con la regla 7 precisada: solo verificación humana y modo sigiloso opcional).
   - **Análisis estático** (`mcp_maker/lint.py`): código prohibido y escrituras no declaradas
     son errores; otros dominios, cookies fuera de `_csrf*` y cadenas con pinta de secreto son
     avisos. Se aplica al cargar, en el doctor, en `call` y en `tools review`.

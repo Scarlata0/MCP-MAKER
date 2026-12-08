@@ -262,6 +262,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("site", help="id de la web (p. ej. letterboxd)")
     parser.add_argument("url", help="URL inicial (p. ej. https://letterboxd.com)")
     args = parser.parse_args(argv)
+    paths.load_env()  # MCP_STEALTH igual que en el login y el servidor
     try:
         paths.check_site(args.site)
     except ValueError as e:

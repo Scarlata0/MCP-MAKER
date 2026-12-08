@@ -12,7 +12,8 @@ Salvaguardas:
   hasta que se llame a `allow_mutations`, que no debe estar preautorizada: así el usuario
   aprueba cada vez que se permiten escrituras.
 - `fetch_get` solo hace GET.
-- Avisa si detecta captchas o páginas antibot: no se resuelven (regla 7 de CLAUDE.md).
+- Si detecta un captcha o un reto antibot y el navegador está visible, espera a que el usuario
+  lo resuelva él a mano (regla 7: nunca se resuelve de forma automática).
 - No hay ninguna tool para ejecutar JavaScript arbitrario.
 """
 
@@ -26,7 +27,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
@@ -34,7 +35,18 @@ from mcp.types import ToolAnnotations
 
 from mcp_maker import paths, runtime
 from mcp_maker.recorder import TASK_RE, UNLABELED, Recorder, build_record, is_text, redact_url
-from mcp_maker.runtime import configure_logging, error_message, launch_context
+from mcp_maker.runtime import (
+    CHALLENGE_HTML_HINTS,
+    CHALLENGE_TEXT_HINTS,
+    CHALLENGE_URL_HINTS,
+    _FETCH_JS,
+    challenge_present,
+    configure_logging,
+    error_message,
+    is_challenge_response,
+    launch_context,
+    wait_for_human,
+)
 
 log = logging.getLogger("mcp_maker")
 
@@ -52,9 +64,11 @@ CAPTCHA_URL_HINTS = runtime.CHALLENGE_URL_HINTS
 CAPTCHA_TEXT_HINTS = runtime.CHALLENGE_TEXT_HINTS
 CAPTCHA_HTML_HINTS = runtime.CHALLENGE_HTML_HINTS
 CAPTCHA_WARNING = (
-    "posible captcha o control antibot. NO intentes resolverlo ni eludirlo: para, avisa al "
-    "usuario y documenta la web como no compatible (regla 7 de CLAUDE.md)."
+    "captcha o control antibot sin resolver. Pide al usuario que lo resuelva en la ventana del "
+    "navegador y llama a wait_for_human. Si el navegador está oculto (headless), cierra con "
+    "close_site y vuelve a abrir con headless=False."
 )
+CHALLENGE_WAIT_S = 120.0
 
 
 def is_noise(url: str) -> bool:
@@ -89,6 +103,7 @@ class Explorer:
         self._captures_dir = captures_dir
         self.site: str | None = None
         self.mutations_allowed = False
+        self.headless = False
         self.blocked: list[dict[str, Any]] = []
         self._pw: Any = None
         self._context: Any = None
@@ -125,6 +140,7 @@ class Explorer:
             self._pw = None
             raise
         self.site = site
+        self.headless = headless
         self.mutations_allowed = False
         self.blocked = []
         self._rec = Recorder(out_file)
@@ -243,24 +259,35 @@ class Explorer:
                 "una búsqueda por POST/GraphQL) o una escritura que el usuario aprobó, llama a "
                 "allow_mutations explicando el motivo y repite la acción."
             )
-        warning = await self._captcha_warning(page)
-        if warning:
-            result["warning"] = warning
+        await self._handle_challenge(page, result)
         return result
 
     async def _captcha_warning(self, page: Any) -> str | None:
-        try:
-            if any(h in f.url.lower() for f in page.frames for h in CAPTCHA_URL_HINTS):
-                return CAPTCHA_WARNING
-            html = await page.content()
-            if any(h in html for h in CAPTCHA_HTML_HINTS):
-                return CAPTCHA_WARNING
-            body = await page.locator("body").inner_text(timeout=2_000)
-            text = ((await page.title()) + " " + body[:5_000]).lower()
-        except Exception as e:
-            log.debug("no se pudo comprobar si hay captcha: %s", error_message(e))
-            return None
-        return CAPTCHA_WARNING if any(h in text for h in CAPTCHA_TEXT_HINTS) else None
+        return CAPTCHA_WARNING if await challenge_present(page) else None
+
+    async def _handle_challenge(self, page: Any, result: dict[str, Any]) -> None:
+        """Si hay reto y el navegador está visible, espera a que el usuario lo resuelva."""
+        if not await challenge_present(page):
+            return
+        if not self.headless and await wait_for_human(page, CHALLENGE_WAIT_S):
+            result["challenge"] = "resuelto por el usuario"
+            result["url"] = page.url
+            result["title"] = await page.title()
+            return
+        result["warning"] = CAPTCHA_WARNING
+
+    async def wait_for_human(self, timeout_s: float = CHALLENGE_WAIT_S) -> dict[str, Any]:
+        page, _ = self._require()
+        if not await challenge_present(page):
+            return {"challenge": "no hay reto", "url": page.url, "title": await page.title()}
+        if self.headless:
+            raise RuntimeError("el navegador está oculto: close_site y open_site con headless=False")
+        solved = await wait_for_human(page, timeout_s)
+        result = {"challenge": "resuelto por el usuario" if solved else "sin resolver",
+                  "url": page.url, "title": await page.title()}
+        if not solved:
+            result["warning"] = CAPTCHA_WARNING
+        return result
 
     async def navigate(self, url: str) -> dict[str, Any]:
         if self._context is not None and (self._page is None or self._page.is_closed()):
@@ -367,23 +394,47 @@ class Explorer:
             record["body_truncated_from"] = len(body)
         return record
 
-    async def fetch_get(self, url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
-        """GET con las cookies del perfil, para probar variaciones de un endpoint."""
+    async def fetch_get(
+        self, url: str, params: dict[str, str] | None = None, via_browser: bool = True
+    ) -> dict[str, Any]:
+        """GET con las cookies del perfil, para probar variaciones de un endpoint.
+
+        Con `via_browser` (y si la URL es del mismo origen que la pestaña) la petición la hace la
+        propia página, con la huella del navegador real; si no, `context.request`.
+        """
         page, rec = self._require()
         absolute = urljoin(page.url, url)
         if urlsplit(absolute).scheme not in ("http", "https"):
             raise ValueError("solo URLs http(s)")
-        response = await self._context.request.get(absolute, params=params or None, timeout=20_000)
-        content_type = response.headers.get("content-type", "")
-        body = await response.text() if is_text(content_type) else None
+        if params:
+            sep = "&" if urlsplit(absolute).query else "?"
+            absolute += sep + urlencode(params)
+        same_origin = urlsplit(absolute).netloc == urlsplit(page.url).netloc
+        if via_browser and same_origin:
+            r = await page.evaluate(_FETCH_JS, [absolute])
+            final_url, status, headers, text = r["url"], r["status"], r["headers"], r["body"]
+            content_type = headers.get("content-type", "")
+            body = text if is_text(content_type) else None
+        else:
+            response = await self._context.request.get(absolute, timeout=20_000)
+            final_url, status, headers = response.url, response.status, response.headers
+            content_type = headers.get("content-type", "")
+            body = await response.text() if is_text(content_type) else None
         record = build_record(
-            task=rec.task, method="GET", url=response.url, req_headers={}, post_data=None,
-            status=response.status, content_type=content_type, body=body, resource_type="fetch",
+            task=rec.task, method="GET", url=final_url, req_headers={}, post_data=None,
+            status=status, content_type=content_type, body=body, resource_type="fetch",
         )
         rec.records.append(record)
         rec.counts[rec.task] += 1
-        return {"id": len(rec.records), **{k: record[k] for k in ("url", "status", "content_type")},
-                "body": (record["body"] or "")[:8_000]}
+        result = {"id": len(rec.records), **{k: record[k] for k in ("url", "status", "content_type")},
+                  "via": "browser" if via_browser and same_origin else "request",
+                  "body": (record["body"] or "")[:8_000]}
+        if is_challenge_response(status, headers, body or ""):
+            result["warning"] = (
+                "la respuesta es un reto antibot. Prueba via_browser=True desde una pestaña de la "
+                "misma web o pide al usuario que resuelva el reto (wait_for_human)."
+            )
+        return result
 
 
 # ---------------------------------------------------------------------- servidor MCP
@@ -394,7 +445,9 @@ INSTRUCTIONS = (
     "(e12) del snapshot → set_task antes de cada tarea → list_requests/get_request para encontrar "
     "los endpoints → fetch_get para probar parámetros → close_site antes de usar el doctor o el "
     "login (un perfil solo admite un proceso). Las escrituras están bloqueadas hasta "
-    "allow_mutations, que requiere aprobación del usuario. Si aparece un captcha, para."
+    "allow_mutations, que requiere aprobación del usuario. Si aparece un captcha o reto antibot "
+    "con el navegador visible, se espera a que el usuario lo resuelva; si sigue, pídeselo y llama "
+    "a wait_for_human."
 )
 
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
@@ -507,10 +560,20 @@ def build_server(explorer: Explorer | None = None) -> FastMCP:
         return await guard(_sync(ex.get_request, request_id, max_body_chars))
 
     @mcp.tool(annotations=READ)
-    async def fetch_get(url: str, params: dict[str, str] | None = None) -> dict:
+    async def fetch_get(
+        url: str, params: dict[str, str] | None = None, via_browser: bool = True
+    ) -> dict:
         """Hace un GET con las cookies del perfil para probar un endpoint con otros parámetros.
-        Solo GET. Devuelve estado, tipo y cuerpo (truncado)."""
-        return await guard(ex.fetch_get(url, params))
+        Solo GET. via_browser=True (por defecto) lo lanza desde la propia pestaña si la URL es del
+        mismo origen, con la huella del navegador real (pasa donde ctx.request recibe el reto
+        antibot). Devuelve estado, tipo, vía usada y cuerpo (truncado)."""
+        return await guard(ex.fetch_get(url, params, via_browser))
+
+    @mcp.tool(annotations=READ)
+    async def wait_for_human(timeout_s: float = 120.0) -> dict:
+        """Espera a que el usuario resuelva a mano el captcha o reto antibot de la pestaña
+        (navegador visible). Devuelve si se resolvió, la url y el título."""
+        return await guard(ex.wait_for_human(timeout_s))
 
     @mcp.tool(annotations=DANGER)
     async def allow_mutations(enabled: bool, reason: str) -> dict:
@@ -528,6 +591,7 @@ async def _sync(fn: Callable[..., Any], *args: Any) -> Any:
 
 def main() -> None:
     configure_logging()
+    paths.load_env()  # MCP_STEALTH igual que en el login y el servidor
     build_server().run("stdio")
 
 

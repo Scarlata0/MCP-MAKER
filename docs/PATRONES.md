@@ -25,7 +25,8 @@ capturas: el repositorio es público (reglas 1 y 2). Lo que sea un fallo de MCP-
 - **403 que es sesión caducada:** muchas webs devuelven 403 (no 401) al caducar la sesión.
   `check_http(..., session=True)` lo trata como `SESSION_EXPIRED`.
 - **403/503 que es antibot:** cabecera `cf-mitigated: challenge` o `window._cf_chl_opt` en el
-  HTML. `check_http` lo detecta primero y lanza `ANTIBOT:`. No se elude (regla 7).
+  HTML. `check_http` lo detecta primero y lanza `ANTIBOT:`; lo resuelve el usuario a mano
+  (regla 7).
 - **Error dentro de un 200:** APIs (sobre todo GraphQL) que responden 200 con `{"errors": [...]}`.
   Comprobar el cuerpo, no solo el código.
 - **Redirección al login:** `r.url` termina en la página de login aunque el código sea 200:
@@ -42,13 +43,22 @@ capturas: el repositorio es público (reglas 1 y 2). Lo que sea un fallo de MCP-
 
 - Comprobar 2-3 rutas clave en la fase 1, antes de proponer el catálogo: el reto puede aparecer
   en unas rutas sí y en otras no (búsqueda y escrituras suelen ser las más protegidas).
-- `ctx.request` recibe el reto aunque el navegador cargue la página: probar con `fetch_get`.
-- Si aparece: para, avísale al usuario y documenta la web o esas tools como no compatibles.
+- `ctx.request` recibe el reto aunque el navegador cargue la página: en el módulo, pedir desde
+  la página con `runtime.browser_fetch` y llamar a `runtime.pass_challenge(page)` tras navegar.
+- Cloudflare pide verificación a los navegadores headless aunque se resuelva una vez: usar
+  `HEADLESS = False`. La cookie `cf_clearance` va ligada al user-agent: el modo sigiloso
+  (`MCP_STEALTH=1`) debe estar igual en `login` y en el servidor.
+- Si el reto aparece, lo resuelve el usuario en la ventana o con `mcp_maker.login`; si aun así
+  no se puede usar la web, se documenta como no compatible.
 
 ## Webs concretas (resumen, sin datos de cuenta)
 
 - **Open Library** (`sites/openlibrary.py`): API oficial y pública, sin clave. `search.json`
   con `fields=` para recortar la respuesta; las portadas y los libros digitales están en
   `archive.org` (aviso esperado de `lint`). Rate limit de cortesía: 1 s.
-- **Letterboxd** (intento del 2026-12-08): Cloudflare muestra su reto en búsqueda, reseñas,
-  `/films/` filtrado y `/s/*` (escrituras). No compatible por ahora (regla 7).
+- **Letterboxd** (`sites/letterboxd.py`): Cloudflare muestra su reto a `ctx.request` en
+  búsqueda, reseñas, `/films/` filtrado y `/s/*`. Funciona con ventana (`HEADLESS = False`),
+  modo sigiloso y `browser_fetch`; lecturas del HTML con extractores JS fijos (`DOMParser`) y
+  escrituras por la API interna `/api/v0` con `X-CSRF-TOKEN`. Las rutas de escritura no se ven
+  en el tráfico si el botón es un componente React: se sacan de los bundles JS estáticos. Los
+  formularios HTML de la página pueden estar obsoletos.

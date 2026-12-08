@@ -21,7 +21,9 @@ análisis estático de módulos (`lint`) y base de conocimiento (`docs/PATRONES.
 implementada: servidor por HTTP con token para una VM local ([docs/VM.md](docs/VM.md)) y puente
 stdio → HTTP para Claude Desktop; falta probarla en el PC del usuario. Fase 5 hecha:
 `mcp_maker.export` genera servidores MCP independientes de una web (falta solo el `.mcpb`
-opcional).
+opcional). Segunda web: `sites/letterboxd.py` (navegador, 11 tools: 8 lecturas + 3 escrituras),
+detrás de Cloudflare: usa el modo sigiloso opcional (`MCP_STEALTH=1`) y retos resueltos a mano
+por el usuario (regla 7).
 Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Cómo funciona (resumen)
@@ -54,7 +56,8 @@ Detalle en [docs/ROADMAP.md](docs/ROADMAP.md).
    `login.py`, README, dependencias), con tools sin prefijo, perfil en `profile/` o
    `MCP_PROFILE_DIR` y un `config.toml` propio opcional. Copia el núcleo `mcp_maker/runtime.py`
    tal cual: por eso `runtime.py` debe ser autocontenido (no importa nada más de `mcp_maker`),
-   y un módulo de `sites/` no puede importar `mcp_maker` ni `sites` (el exportador lo rechaza).
+   y un módulo de `sites/` solo puede importar `from mcp_maker import runtime` (el exportador la
+   cambia por su copia) y nada más de `mcp_maker` ni de `sites` (lo rechaza).
 
 Detalle y decisiones de diseño: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
@@ -114,7 +117,7 @@ mcp-maker/
 
 ```bash
 pip install -e ".[dev]" && playwright install chromium
-python -m mcp_maker.login <site> [url]      # el usuario inicia sesión a mano en el perfil
+python -m mcp_maker.login <site> [url]      # el usuario inicia sesión o resuelve el reto antibot a mano
 python -m mcp_maker.explorer                # servidor MCP de exploración (lo arranca Claude Code)
 python -m mcp_maker.server                  # servidor MCP principal (stdio)
 python -m mcp_maker.server --http [--host H] [--port 8765]  # HTTP en /mcp; exige MCP_MAKER_TOKEN
@@ -142,8 +145,10 @@ doctor. Claude Code nunca lee `.env` ni pide claves en el chat.
 
 Variables de entorno: `MCP_MAKER_TOKEN` (token del modo HTTP y del puente, en `.env`; nunca en
 el chat ni en git), `MCP_CHROMIUM_PATH` (ejecutable de Chromium concreto; en el contenedor
-de Claude Code en la nube: `/opt/pw-browsers/chromium`) y `MCP_MAKER_HOME` (otra carpeta raíz
-para `profiles/` y `captures/`).
+de Claude Code en la nube: `/opt/pw-browsers/chromium`), `MCP_MAKER_HOME` (otra carpeta raíz
+para `profiles/` y `captures/`), `MCP_STEALTH` (`1` activa el modo sigiloso; desactivado por
+defecto; debe ser igual para `login` y para el servidor) y `MCP_BROWSER_CHANNEL` (`chrome` o
+`msedge`: usa el navegador instalado).
 
 ## Reglas (no negociables)
 
@@ -160,8 +165,13 @@ para `profiles/` y `captures/`).
 6. Rate limiting por web obligatorio (`MIN_INTERVAL_S`). El runtime lo aplica a cada
    `ctx.request.*`, también dentro de una misma llamada; quien navegue con páginas debe espaciar
    las acciones a mano.
-7. **No eludir captchas, antibot ni controles de acceso.** Si una web los muestra, se documenta
-   como no compatible.
+7. **Antibot: solo verificación humana.** Los captchas y retos antibot los resuelve **el usuario
+   a mano** (ventana visible o `mcp_maker.login`); el modelo nunca los resuelve ni usa servicios
+   de resolución, y el código no los resuelve de forma automática. Está permitido el modo
+   sigiloso opcional (`MCP_STEALTH=1`: sin marcas de automatización y con el user-agent de
+   Chrome normal) y pedir desde la propia página (`runtime.browser_fetch`), siempre a ritmo
+   humano (regla 6) y para uso personal. Sigue prohibido saltarse logins, muros de pago y
+   otros controles de acceso. Si una web exige más que eso, se documenta como no compatible.
 8. Fuera de alcance: banca, pagos y webs que manejen dinero.
 9. Las capturas nunca guardan las cabeceras `Cookie`, `Set-Cookie` ni `Authorization`.
 10. **Al explorar:** nunca escribir credenciales (el usuario usa `mcp_maker.login`) ni llamar a
@@ -199,9 +209,12 @@ para `profiles/` y `captures/`).
 - Los errores de Playwright incluyen un "Call log" con las cabeceras de la petición (posibles
   cookies): mostrar siempre `runtime.error_message(e)`, nunca `str(e)` en bruto.
 - Algunas webs detectan el modo headless: cada módulo puede declarar `HEADLESS = False`.
-- **Cloudflare:** `ctx.request` (y `fetch_get`) suele recibir 403 "Just a moment..." aunque el
-  navegador cargue la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse
-  tras muchas pruebas. Es un control antibot (regla 7): el explorador lo marca con `warning`.
+- **Cloudflare:** `ctx.request` suele recibir 403 "Just a moment..." aunque el navegador cargue
+  la página; el reto puede aparecer en unas rutas sí y en otras no, y endurecerse tras muchas
+  pruebas. En esta rama: `fetch_get` (por defecto `via_browser=True`) y `runtime.browser_fetch`
+  hacen el GET desde la página; si aun así sale el reto, lo resuelve el usuario. La cookie
+  `cf_clearance` va ligada al user-agent: por eso el modo sigiloso usa el mismo user-agent con
+  ventana y sin ella.
 - Al registrar funciones dinámicamente en FastMCP, el parámetro `ctx` no debe aparecer en el
   esquema de la tool. Para pedir confirmaciones, el envoltorio añade un parámetro oculto
   `mcp_request_ctx` anotado con `Context` (FastMCP lo inyecta y lo quita del esquema; no puede

@@ -45,10 +45,19 @@ Referencias ejecutables: [`sites/_template.py`](../sites/_template.py) (web con 
 - Errores: `raise RuntimeError("<funcion>: <motivo>")`, con el código HTTP si aplica. Si la
   respuesta indica sesión caducada (redirección a login, 401/403), el mensaje debe empezar por
   `SESSION_EXPIRED:`.
+- **Antibot (regla 7: solo verificación humana):** si `ctx.request` recibe el reto (Cloudflare 403 "Just a
+  moment..."), usa `await runtime.browser_fetch(ctx, url, BASE_URL)`, que hace el GET desde la
+  propia página con la huella del navegador. Tras `page.goto(...)`, llama a
+  `await runtime.pass_challenge(page)`: con `HEADLESS = False` espera a que el usuario resuelva el
+  reto; si no, lanza `ANTIBOT:` (`CHALLENGE_REQUIRED:` cuenta igual) y el runtime le indica
+  que lo resuelva a mano con `python -m mcp_maker.login <site>`. Para respuestas de
+  `ctx.request`, usa `runtime.check_http(...)`, que lanza `ANTIBOT:` si detecta el reto. Importa
+  con `from mcp_maker import runtime`.
 - Las funciones auxiliares empiezan por `_` (no se exponen).
-- Solo se importan la biblioteca estándar, `playwright` y `mcp`, nunca `mcp_maker` ni otros
-  módulos de `sites/`: el exportador (`python -m mcp_maker.export`) copia el módulo solo y
-  rechaza los que no son autocontenidos.
+- Solo se importan la biblioteca estándar, `playwright`, `mcp` y, en su propia línea,
+  `from mcp_maker import runtime` (el exportador la cambia por su copia, `import mcp_runtime as
+  runtime`). Nada más de `mcp_maker` ni otros módulos de `sites/`: el exportador
+  (`python -m mcp_maker.export`) copia el módulo solo y rechaza los que no son autocontenidos.
 
 ## Análisis estático (`python -m mcp_maker.lint`)
 

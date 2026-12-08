@@ -70,10 +70,22 @@ nuevas, inicia sesión y aprueba las escrituras. La grabación manual queda como
   - [ ] Limitar y espaciar las peticiones de prueba del explorador (`fetch_get`)
   - [x] Estado `ANTIBOT` uniforme: `runtime.check_http` detecta el reto en los módulos y el
         doctor lo distingue de `ROTA`
-  - [ ] Modo "verificación a mano": para webs con antibot, el usuario hace `login` y resuelve él
-        la verificación; las tools navegan con el navegador (no `ctx.request`). Requiere precisar
-        la regla 7 ("no eludir de forma automática; el usuario puede resolverlo a mano") si el
-        usuario lo aprueba
+  - [x] Modo "verificación a mano" (rama `antibot-humano`): el usuario resuelve el reto en la
+        ventana o con `login`; `runtime.browser_fetch` y `fetch_get(via_browser=True)` piden
+        desde la página; modo sigiloso (`MCP_STEALTH`, `MCP_BROWSER_CHANNEL`). Fusionado en `main` (2026-12-08, a petición del usuario):
+        regla 7 precisada (solo verificación humana) y modo sigiloso opcional (`MCP_STEALTH=1`). Probado con Letterboxd
+        (ver abajo)
+  - [x] 2026-12-08, Letterboxd (PR #11 sobre la rama `antibot-humano`, en `main` desde la #12):
+        `sites/letterboxd.py` con 11 tools (8 lecturas + 3 escrituras). Con el modo sigiloso
+        y ventana visible (`HEADLESS = False`) las rutas que antes daban el reto cargan; sin
+        ventana Cloudflare sigue pidiendo verificación. Lecturas del HTML con extractores JS
+        fijos (`DOMParser`) dentro de la pestaña; escrituras por la API interna `/api/v0` de la
+        web con `X-CSRF-TOKEN`. Doctor 9 OK; escrituras probadas en la cuenta del usuario con
+        su permiso y deshechas
+  - Lo aprendido con Letterboxd: las rutas de escritura no se ven en el tráfico si el botón
+    es un componente React (el explorador no registra nada al pulsarlo); se sacaron de los
+    bundles JS estáticos y de los formularios de la página, sin enviar nada. Los formularios
+    HTML de la página pueden estar obsoletos (`/s/save-diary-entry` → 404)
   - [ ] Avisar al arrancar el explorador si falta Chromium
 - [x] `MIN_INTERVAL_S` también entre las peticiones internas de una misma llamada (las tools
       compuestas de Open Library hacían hasta 6 seguidas)

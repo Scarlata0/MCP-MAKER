@@ -197,7 +197,7 @@ async def test_tool_errors_get_category_hint_and_audit():
                            pool=FakePool(), policy=policy)
     with pytest.raises(ToolError) as e:
         await server.call_tool("fake__blocked", {})
-    assert "no la elude" in str(e.value) and "no reintentes" in str(e.value)
+    assert "a mano" in str(e.value) and "No reintentes" in str(e.value)
     with pytest.raises(ToolError) as e:
         await server.call_tool("fake__limited", {})
     assert "espera" in str(e.value)
